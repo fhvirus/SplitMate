@@ -6,6 +6,49 @@ Users create or join groups and record shared expenses, repayments and currency 
 
 > **Status:** skeleton. Database, login/register and groups (list, create) work end to end. Every other endpoint exists and returns **HTTP 501 `TODO: …`** describing what to build. See [TODO](#todo).
 
+## Requirements
+
+| Tool | Version | Check |
+|---|---|---|
+| [Docker Desktop](https://www.docker.com/products/docker-desktop/) | any recent; **must be running** | `docker info` |
+| Python | 3.12+ | `python3 --version` |
+| Node.js | 20+ | `node --version` |
+| Git | any | `git --version` |
+
+Free ports: `5432` (Postgres), `27017` (MongoDB), `8000` (API), `5173` (web app).
+
+## Quick Start
+
+```bash
+git clone <this-repo-url> SplitMate
+cd SplitMate
+
+# 1. Databases (first start creates the schema and reference data)
+cp .env.example .env
+docker compose up -d
+
+# 2. Backend server (keeps running in this terminal)
+cd backend
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload
+```
+
+```bash
+# 3. Frontend server: open a NEW terminal tab (Cmd+T), go to the repo root,
+#    and leave the backend server running in the first one
+cd frontend
+npm install
+npm run dev
+```
+
+Then:
+1. Open **http://localhost:5173**, register an account, and create a group.
+2. API docs: **http://localhost:8000/docs**
+3. Health check: `curl localhost:8000/api/health` → `{"postgres":"ok","mongo":"ok"}`
+
+Problems? See [Setup details](#7-setup-details).
+
 ---
 
 ## TODO
@@ -218,30 +261,14 @@ All endpoints are under `/api`. Interactive docs are at `http://localhost:8000/d
 | GET | `/me/records` | My records across groups |
 | `*` | `/admin/...` | Operator features (role = operator) |
 
-## 7. Getting started
+## 7. Setup details
 
-Needs: Docker Desktop (running), Python 3.12+, Node 20+.
+Commands are in [Quick Start](#quick-start). On the first `docker compose up`, Postgres runs `db/schema.sql`, `db/constraints.sql`, `db/indexes.sql` and `db/seed/reference_data.sql` in that order (see `docker-compose.yml`). Later starts reuse the existing data.
 
-```bash
-# 1. Databases. The first start creates the schema, rules, indexes and
-#    reference data automatically (files in db/, see docker-compose.yml).
-cp .env.example .env
-docker compose up -d
-
-# 2. Backend (terminal 1)
-cd backend
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload        # API docs: http://localhost:8000/docs
-
-# 3. Frontend (terminal 2)
-cd frontend
-npm install
-npm run dev                          # app: http://localhost:5173
-```
-
-Check: `curl localhost:8000/api/health` → `{"postgres":"ok","mongo":"ok"}`.
-
+- **Next sessions:** `docker compose up -d`, then `source backend/.venv/bin/activate` before `uvicorn`. No reinstall needed.
+- **Schema changed / start over:** `docker compose down -v && docker compose up -d` (wipes all data, reruns the init files).
+- **`Cannot connect to the Docker daemon`:** open Docker Desktop and wait until it says it's running.
+- **Health check says `"mongo":"down"`:** the app still works; activity logging is skipped until Mongo is back.
 - **Reset the database:** `docker compose down -v && docker compose up -d` (wipes all data, reruns the init files).
 - **Make someone an operator:** `docker compose exec postgres psql -U splitmate -d splitmate -c "UPDATE users SET role='operator' WHERE email='you@example.com'"`, then log in again.
 - **Port 5432 already in use** (a local Postgres): set `PG_PORT=5433` in `.env` and change the port in `DATABASE_URL` to match.
