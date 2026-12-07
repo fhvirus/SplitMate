@@ -202,7 +202,10 @@ BEGIN
     SELECT * INTO d FROM debt_items WHERE debt_id = NEW.debt_id FOR UPDATE;
     SELECT group_id INTO d_group FROM expenses WHERE expense_id = d.expense_id;
 
-    IF group_mode(r.group_id) <> 'original' THEN
+    -- Only NEW allocations need an original-mode group. Re-checks of existing
+    -- ones (UPDATE, e.g. restoring a repayment after the group switched to
+    -- simplified) must still pass, or old history could never be restored.
+    IF TG_OP = 'INSERT' AND group_mode(r.group_id) <> 'original' THEN
         RAISE EXCEPTION 'allocations are only used in original-mode groups'
               USING ERRCODE = 'check_violation';
     END IF;
@@ -406,7 +409,33 @@ LEFT JOIN (
 -- Net balance per member per currency. Positive = the group owes this user.
 -- Used directly in simplified mode; works for any group since it is built
 -- from the raw records.
+--
+-- Repayments count in two parts:
+--   * the part allocated to debts counts in the DEBT's currency
+--     (applied_amount): paying 3.12 USD for a 100 TWD debt clears 100 TWD,
+--     so the balance must show 0, not "-100 TWD / +3.12 USD";
+--   * any unallocated part (all of it in simplified mode) counts in the
+--     repayment's own currency.
 CREATE VIEW v_member_balances AS
+WITH allocated AS (
+    SELECT a.repayment_id, SUM(a.paid_amount) AS paid
+    FROM repayment_allocations a
+    GROUP BY a.repayment_id
+),
+unallocated AS (
+    SELECT r.group_id, r.payer_id, r.payee_id, r.currency,
+           r.amount - COALESCE(al.paid, 0) AS amount
+    FROM repayments r
+    LEFT JOIN allocated al USING (repayment_id)
+    WHERE NOT r.is_deleted
+),
+cleared AS (
+    SELECT r.group_id, r.payer_id, r.payee_id, e.currency, a.applied_amount AS amount
+    FROM repayment_allocations a
+    JOIN repayments r  ON r.repayment_id = a.repayment_id AND NOT r.is_deleted
+    JOIN debt_items d  ON d.debt_id = a.debt_id
+    JOIN expenses e    ON e.expense_id = d.expense_id
+)
 SELECT group_id, user_id, currency, SUM(delta) AS balance
 FROM (
     SELECT e.group_id, p.user_id, e.currency,  p.paid_amount AS delta
@@ -415,9 +444,13 @@ FROM (
     SELECT e.group_id, s.user_id, e.currency, -s.owed_amount
     FROM expense_splits s JOIN expenses e USING (expense_id) WHERE NOT e.is_deleted
     UNION ALL
-    SELECT group_id, payer_id, currency,  amount FROM repayments WHERE NOT is_deleted
+    SELECT group_id, payer_id, currency,  amount FROM unallocated WHERE amount <> 0
     UNION ALL
-    SELECT group_id, payee_id, currency, -amount FROM repayments WHERE NOT is_deleted
+    SELECT group_id, payee_id, currency, -amount FROM unallocated WHERE amount <> 0
+    UNION ALL
+    SELECT group_id, payer_id, currency,  amount FROM cleared
+    UNION ALL
+    SELECT group_id, payee_id, currency, -amount FROM cleared
     UNION ALL
     SELECT group_id, user_a_id, from_currency,  from_amount FROM exchanges WHERE NOT is_deleted
     UNION ALL
