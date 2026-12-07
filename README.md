@@ -79,6 +79,8 @@ GitHub runs the same tests on every push and pull request (`.github/workflows/te
 
 **Deadlines:** code + report + video **12/14 (Mon) 23:59** · live demo **12/16 (Wed)** · peer feedback **12/30 (Wed) 08:00**
 
+**Who does what:** [docs/work-split.md](docs/work-split.md) (4 packages, milestones).
+
 To claim an item, open a GitHub issue for it and assign yourself (keeps names out of the repo).
 
 ### Decisions (team)
