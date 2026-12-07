@@ -1,0 +1,15 @@
+# Transactions and concurrency control (report §4.2.3)
+
+| Where | Problem | How we handle it | Where in code |
+|---|---|---|---|
+| Every write request | Half-written records | One transaction per request: commit at the end, rollback on any error | `backend/app/db.py` `get_conn` |
+| Expense with payers/splits/debts | Totals don't add up | Deferred constraint triggers R1/R2 checked at COMMIT | `db/constraints.sql` |
+| Two clients repay the same debt | Over-payment | Trigger R6 locks the debt row (`SELECT … FOR UPDATE`) | `db/constraints.sql` |
+| Two clients edit the same expense | Lost update | Optimistic locking: `UPDATE … WHERE version = $v`, 0 rows → HTTP 409 | `routers/expenses.py` (TODO) |
+| Cross-group transfer | Only one side written | Both sides in one transaction, rule R9 at COMMIT | `routers/transfers.py` (TODO) |
+
+## Demo script (≥2 clients)
+
+TODO: two browser windows, two users, same group:
+1. Both open the same expense, both edit, second save shows "edited by someone else".
+2. Both repay the same debt at once, second is rejected.

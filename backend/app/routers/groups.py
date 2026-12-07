@@ -1,0 +1,98 @@
+"""Groups and membership.
+
+`create_group` is the reference example for the other routers:
+  1. validate input (schemas.py)
+  2. write all rows with plain SQL on `conn` (one transaction per request)
+  3. write the audit log row in the same transaction
+  4. return the new state
+"""
+
+from uuid import UUID
+
+from fastapi import APIRouter
+
+from ..auth import Conn, CurrentUser
+from ..deps import require_member, todo
+from ..schemas import GroupIn, GroupOut
+from ..services.audit import write_audit
+
+router = APIRouter(prefix="/groups", tags=["groups"])
+
+GROUP_SELECT = """
+    SELECT g.group_id, g.group_name, g.base_currency, g.settlement_mode,
+           g.mode_switched_at, g.created_at,
+           (SELECT count(*) FROM group_members m2
+             WHERE m2.group_id = g.group_id AND m2.left_at IS NULL) AS member_count
+    FROM groups g
+"""
+
+
+@router.get("", response_model=list[GroupOut])
+def list_my_groups(user: CurrentUser, conn: Conn):
+    return conn.execute(
+        GROUP_SELECT + """
+        JOIN group_members m ON m.group_id = g.group_id
+        WHERE m.user_id = %s AND m.left_at IS NULL
+        ORDER BY g.created_at DESC
+        """,
+        (user["user_id"],),
+    ).fetchall()
+
+
+@router.post("", response_model=GroupOut, status_code=201)
+def create_group(body: GroupIn, user: CurrentUser, conn: Conn):
+    group = conn.execute(
+        """
+        INSERT INTO groups (group_name, base_currency, settlement_mode, created_by)
+        VALUES (%s, %s, %s, %s)
+        RETURNING group_id
+        """,
+        (body.group_name, body.base_currency, body.settlement_mode, user["user_id"]),
+    ).fetchone()
+    conn.execute(
+        "INSERT INTO group_members (group_id, user_id) VALUES (%s, %s)",
+        (group["group_id"], user["user_id"]),
+    )
+    write_audit(conn, actor_id=user["user_id"], entity_type="group", entity_id=group["group_id"],
+                action="create", group_id=group["group_id"], summary=body.model_dump())
+    return conn.execute(GROUP_SELECT + "WHERE g.group_id = %s", (group["group_id"],)).fetchone()
+
+
+@router.get("/{group_id}", response_model=GroupOut)
+def get_group(group_id: UUID, user: CurrentUser, conn: Conn):
+    require_member(conn, group_id, user["user_id"])
+    return conn.execute(GROUP_SELECT + "WHERE g.group_id = %s", (group_id,)).fetchone()
+
+
+@router.get("/{group_id}/members")
+def list_members(group_id: UUID, user: CurrentUser, conn: Conn):
+    require_member(conn, group_id, user["user_id"])
+    return conn.execute(
+        """
+        SELECT u.user_id, u.user_name, m.joined_at, m.left_at
+        FROM group_members m JOIN users u USING (user_id)
+        WHERE m.group_id = %s
+        ORDER BY m.left_at NULLS FIRST, m.joined_at
+        """,
+        (group_id,),
+    ).fetchall()
+
+
+@router.post("/{group_id}/members/me", status_code=204)
+def join_group(group_id: UUID, user: CurrentUser, conn: Conn):
+    todo("insert membership, or clear left_at on re-join; audit 'join'")
+
+
+@router.delete("/{group_id}/members/me", status_code=204)
+def leave_group(group_id: UUID, user: CurrentUser, conn: Conn):
+    todo("set left_at = now(); balances stay; audit 'leave'")
+
+
+@router.patch("/{group_id}/settlement-mode", response_model=GroupOut)
+def switch_to_simplified(group_id: UUID, user: CurrentUser, conn: Conn):
+    todo("UPDATE settlement_mode = 'simplified' (trigger R4 blocks the reverse); audit 'switch'")
+
+
+@router.get("/{group_id}/history")
+def group_history(group_id: UUID, user: CurrentUser, conn: Conn):
+    todo("audit_logs for this group, newest first, with actor names")

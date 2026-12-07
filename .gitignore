@@ -1,0 +1,20 @@
+# secrets
+.env
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# node
+node_modules/
+frontend/dist/
+
+# editors / OS
+.DS_Store
+.vscode/
+.idea/
+
+# large generated data (commit db/backup/ only for the final submission)
+db/seed/out/

@@ -1,0 +1,37 @@
+# Starts PostgreSQL + MongoDB. On the FIRST start (empty volume) Postgres runs
+# the files in /docker-entrypoint-initdb.d in name order, so the schema,
+# consistency rules, indexes and reference data load automatically.
+#
+#   docker compose up -d        # start
+#   docker compose down -v      # stop AND wipe data (re-runs init on next start)
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${PG_DB:-splitmate}
+      POSTGRES_USER: ${PG_USER:-splitmate}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:-splitmate}
+    ports:
+      - "${PG_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./db/constraints.sql:/docker-entrypoint-initdb.d/02_constraints.sql:ro
+      - ./db/indexes.sql:/docker-entrypoint-initdb.d/03_indexes.sql:ro
+      - ./db/seed/reference_data.sql:/docker-entrypoint-initdb.d/04_reference_data.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-splitmate} -d ${PG_DB:-splitmate}"]
+      interval: 5s
+      retries: 10
+
+  mongo:
+    image: mongo:7
+    ports:
+      - "${MONGO_PORT:-27017}:27017"
+    volumes:
+      - mongodata:/data/db
+
+volumes:
+  pgdata:
+  mongodata:
