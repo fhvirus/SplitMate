@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     jwt_secret: str = "dev-only-secret-change-me"
     jwt_expire_minutes: int = 720
     cors_origins: str = "http://localhost:5173"
+    activity_log_enabled: bool = True  # tests turn this off
+    bcrypt_rounds: int = 12            # tests use 4 (fast, insecure)
 
     @property
     def cors_origin_list(self) -> list[str]:

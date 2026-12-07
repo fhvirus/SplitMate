@@ -49,13 +49,37 @@ Then:
 
 Problems? See [Setup details](#7-setup-details).
 
+## Running tests
+
+Needs Postgres running (`docker compose up -d postgres`). Tests use their own database, `splitmate_test`, so your data is safe.
+
+```bash
+cd backend
+source .venv/bin/activate
+pip install -r requirements-dev.txt     # once
+pytest                                  # ~3 seconds
+```
+
+Reading the result, e.g. `27 passed, 23 xfailed`:
+
+| Symbol | Meaning | What to do |
+|---|---|---|
+| `.` passed | Works | Nothing |
+| `x` xfailed | **Spec test** for an endpoint nobody has built yet | Nothing, until you build that endpoint |
+| `F` failed | Something broke | Fix it before opening a pull request |
+| `XPASS(strict)` | You built the endpoint and its spec test now passes 🎉 | Delete the `@spec` line above that test |
+
+**Building an endpoint?** Its spec tests are in `backend/tests/test_spec_*.py`. The docstring at the top of each file is the **contract**: the URL, status codes and response shape the frontend will rely on. Make those tests pass, delete their `@spec` lines, and add a test or two of your own. Run a single file with `pytest tests/test_spec_expenses.py`.
+
+GitHub runs the same tests on every push and pull request (`.github/workflows/test.yml`). **Don't merge a pull request with a red ❌.**
+
 ---
 
 ## TODO
 
 **Deadlines:** code + report + video **12/14 (Mon) 23:59** · live demo **12/16 (Wed)** · peer feedback **12/30 (Wed) 08:00**
 
-Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)`.
+To claim an item, open a GitHub issue for it and assign yourself (keeps names out of the repo).
 
 ### Decisions (team)
 - [ ] Keep `expenses.amount` (controlled redundancy) or drop it
@@ -74,6 +98,12 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 - [ ] Query-specific indexes + `EXPLAIN ANALYZE` before/after → `docs/performance.md`
 - [ ] Optimize the slowest query (compare ≥2 SQL versions)
 - [ ] Backup files: `pg_dump` + `mongodump` in `db/backup/`
+
+### Tests
+- [x] Test bench: `pytest` + throwaway DB + GitHub Actions (`backend/tests/`)
+- [x] Tests for built parts: auth, groups, DB rules, concurrent repayments, 16 SQL rule tests
+- [x] Spec tests (contracts) for every unbuilt endpoint: 23, marked `@spec`
+- [ ] Manual frontend checklist before the demo (`docs/demo-checklist.md`)
 
 ### NoSQL (MongoDB)
 - [ ] `activity_logs` collection design (page views, searches, actions)
@@ -171,8 +201,11 @@ SplitMate/
 │   ├── seed/                   # reference data (done), rates + generator (TODO)
 │   ├── tests/                  # consistency_test.sql
 │   └── backup/                 # pg_dump + mongodump for submission (TODO)
+├── .github/workflows/test.yml # runs tests on every push / pull request
 ├── backend/
 │   ├── requirements.txt
+│   ├── requirements-dev.txt    # + pytest, httpx
+│   ├── tests/                  # conftest (throwaway DB, helpers), test_*.py, test_spec_*.py
 │   └── app/
 │       ├── main.py             # app, CORS, routers, DB-error → HTTP mapping, /api/health
 │       ├── config.py           # settings from .env
