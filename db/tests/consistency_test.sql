@@ -1,5 +1,5 @@
--- Consistency-rule tests. Run on an EMPTY database after schema.sql + constraints.sql:
---   psql "$DATABASE_URL" -f db/tests/consistency_test.sql
+-- Consistency-rule tests. Run on a database with NO users yet (fresh `docker compose up`):
+--   docker compose exec -T postgres psql -U splitmate -d splitmate < db/tests/consistency_test.sql
 -- Every line of output should start with PASS. Everything is rolled back at the end.
 
 BEGIN;
@@ -29,7 +29,8 @@ EXCEPTION WHEN check_violation OR foreign_key_violation OR unique_violation THEN
 END $$;
 
 -- fixtures ------------------------------------------------------------------
-INSERT INTO currencies (code, name) VALUES ('TWD', 'New Taiwan Dollar'), ('USD', 'US Dollar'), ('JPY', 'Japanese Yen');
+INSERT INTO currencies (code, name) VALUES ('TWD', 'New Taiwan Dollar'), ('USD', 'US Dollar'), ('JPY', 'Japanese Yen')
+    ON CONFLICT (code) DO NOTHING;   -- already there if reference_data.sql was loaded
 INSERT INTO users (user_id, user_name, email, password_hash) VALUES
     (1, 'alice', 'a@x.com', 'h'), (2, 'bob', 'b@x.com', 'h'), (3, 'carol', 'c@x.com', 'h'), (4, 'dave', 'd@x.com', 'h');
 INSERT INTO groups (group_id, group_name, base_currency, created_by) VALUES

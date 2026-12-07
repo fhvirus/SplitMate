@@ -4,7 +4,7 @@ DB115-1 Final Project: a multi-currency group expense-splitting system (多幣�
 
 Users create or join groups and record shared expenses, repayments and currency exchanges. They then view who owes whom, either as **original debts** (原始債權) or as **simplified net balances** (簡化淨額).
 
-> **Status:** skeleton. Sections marked `TODO` are not implemented yet.
+> **Status:** skeleton. Database, login/register and groups (list, create) work end to end. Every other endpoint exists and returns **HTTP 501 `TODO: …`** describing what to build. See [TODO](#todo).
 
 ---
 
@@ -24,32 +24,38 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 - [x] Schema: 15 tables (`db/schema.sql`)
 - [x] Consistency rules R1–R10 + tests (`db/constraints.sql`, `db/tests/`)
 - [x] Revised proposal + ERD synced with schema
-- [ ] Real reference data: ISO 4217 currencies, ECB daily exchange rates
+- [x] Reference data seed: 12 currencies, 12 categories (`db/seed/reference_data.sql`)
+- [ ] Real ECB daily exchange rates (`db/seed/load_rates.py`)
 - [ ] Data generator (`db/seed/`): realistic users/groups/expenses, ≥1M rows in `expenses`
-- [ ] Indexes (`db/indexes.sql`) + `EXPLAIN ANALYZE` before/after → `docs/performance.md`
+- [x] Baseline FK indexes (`db/indexes.sql`)
+- [ ] Query-specific indexes + `EXPLAIN ANALYZE` before/after → `docs/performance.md`
 - [ ] Optimize the slowest query (compare ≥2 SQL versions)
 - [ ] Backup files: `pg_dump` + `mongodump` in `db/backup/`
 
 ### NoSQL (MongoDB)
 - [ ] `activity_logs` collection design (page views, searches, actions)
-- [ ] Backend middleware writes logs
+- [x] Backend middleware writes one log per API request (`backend/app/logging_mw.py`)
+- [ ] Richer events: searches, which group/expense was opened
 - [ ] ≥1 analysis query on the logs
 
 ### Backend (FastAPI)
-- [ ] Scaffold: `docker-compose.yml`, `.env.example`, `backend/app/` (db pool, config, main)
-- [ ] Auth: register, login, change password, JWT, role check (user / operator)
-- [ ] Groups: create, join, leave, switch settlement mode
+- [x] Scaffold: `docker-compose.yml`, `.env.example`, `backend/app/` (db pool, config, main)
+- [x] Auth: register, login, change password, JWT, role check (user / operator)
+- [x] Groups: list, create, detail, members
+- [ ] Groups: join, leave, switch settlement mode, history
 - [ ] Expenses: create / edit (optimistic lock → 409) / soft delete, debt generation
 - [ ] Repayments with allocations (original mode); repayments + exchanges (simplified mode)
 - [ ] Balances + settlement suggestions (both modes), FX estimate in base currency
 - [ ] Cross-group debt transfer
 - [ ] My records across groups
 - [ ] Operator: currencies, rates, categories, suspend users, reports
-- [ ] Write `audit_logs` in the same transaction as each change
+- [ ] Write `audit_logs` in the same transaction as each change (`services/audit.py`; groups already do)
+- [ ] `services/settlement.py`: `generate_debts`, `suggest_repayments` (`compute_splits` done)
 
 ### Frontend (React)
-- [ ] Login / register
-- [ ] Group list + group page (records, balances, suggestions)
+- [x] Login / register
+- [x] Group list + create; group page shows members
+- [ ] Group page: records, balances, suggestions
 - [ ] Forms: expense, repayment, exchange, transfer
 - [ ] Operator pages
 - [ ] Show "edited by someone else, reload" on 409
@@ -113,39 +119,49 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 
 ```
 SplitMate/
-├── docker-compose.yml          # postgres + mongo
-├── .env.example                # DB URLs, JWT secret
+├── docker-compose.yml          # postgres + mongo; loads db/*.sql on first start
+├── .env.example                # copy to .env
 ├── db/
 │   ├── schema.sql              # CREATE TABLE ... (single source of truth)
-│   ├── constraints.sql         # triggers / deferred checks for accounting consistency
-│   ├── indexes.sql             # CREATE INDEX ... (benchmarked in docs/performance.md)
-│   ├── seed/                   # data generation scripts (Faker), real currency/rate data
-│   └── backup/                 # pg_dump + mongodump files for submission
+│   ├── constraints.sql         # consistency triggers R1–R10 + views
+│   ├── indexes.sql             # CREATE INDEX ... (benchmark in docs/performance.md)
+│   ├── seed/                   # reference data (done), rates + generator (TODO)
+│   ├── tests/                  # consistency_test.sql
+│   └── backup/                 # pg_dump + mongodump for submission (TODO)
 ├── backend/
 │   ├── requirements.txt
 │   └── app/
-│       ├── main.py             # FastAPI app, CORS, router registration
-│       ├── config.py           # env settings
-│       ├── db.py               # psycopg connection pool + Mongo client
-│       ├── auth.py             # password hashing, JWT, role checks
-│       ├── logging_mw.py       # middleware: write behavior logs to Mongo
+│       ├── main.py             # app, CORS, routers, DB-error → HTTP mapping, /api/health
+│       ├── config.py           # settings from .env
+│       ├── db.py               # Postgres pool (1 transaction per request) + Mongo client
+│       ├── auth.py             # bcrypt, JWT, CurrentUser / Operator dependencies
+│       ├── deps.py             # require_member(), todo()
+│       ├── schemas.py          # request/response models (shown in /docs)
+│       ├── logging_mw.py       # writes activity_logs to Mongo
 │       ├── routers/
-│       │   ├── auth.py         # register / login / change password
-│       │   ├── groups.py       # groups + membership + settlement mode switch
-│       │   ├── expenses.py
-│       │   ├── repayments.py
-│       │   ├── exchanges.py
-│       │   ├── transfers.py    # cross-group debt transfer
-│       │   ├── balances.py     # balances + settlement suggestions
-│       │   └── admin.py        # operator features
+│       │   ├── auth.py         # done
+│       │   ├── reference.py    # done: currencies, categories
+│       │   ├── groups.py       # list/create/detail/members done ← copy this pattern
+│       │   ├── expenses.py     # TODO
+│       │   ├── repayments.py   # TODO
+│       │   ├── exchanges.py    # TODO
+│       │   ├── transfers.py    # TODO
+│       │   ├── balances.py     # TODO
+│       │   └── admin.py        # TODO (operator only)
 │       └── services/
-│           ├── settlement.py   # debt matching + net-balance simplification
-│           └── fx.py           # exchange-rate lookup
+│           ├── audit.py        # write_audit() — done
+│           ├── settlement.py   # compute_splits done; generate_debts, suggest_repayments TODO
+│           └── fx.py           # latest_rate() — done
 ├── frontend/                   # React + Vite
+│   └── src/
+│       ├── api.js              # fetch wrapper, adds JWT, ApiError (409 = conflict)
+│       ├── auth.jsx            # login state
+│       └── pages/              # Login, Register, Groups done; GroupDetail, Admin partly TODO
 └── docs/
-    ├── sql-features.md         # ≥10 features with their SQL/NoSQL (report §4.2.3)
-    ├── performance.md          # EXPLAIN ANALYZE before/after indexes
-    └── concurrency.md          # where we use transactions/locks and why
+    ├── schema-changes.md       # what changed since the proposal
+    ├── sql-features.md         # ≥10 features with their SQL (report §4.2.3)
+    ├── performance.md          # EXPLAIN ANALYZE before/after
+    └── concurrency.md          # transactions and locks
 ```
 
 ## 5. Data model
@@ -167,14 +183,17 @@ Derived (never stored): `v_debt_status` (unpaid / partial / settled) and `v_memb
 **Accounting consistency** is enforced in the DB by triggers R1–R10 in [`db/constraints.sql`](db/constraints.sql). Check them with:
 
 ```bash
-psql "$DATABASE_URL" -f db/tests/consistency_test.sql   # every line should say PASS
+# on a fresh database (no users yet); every line should say PASS
+docker compose exec -T postgres psql -U splitmate -d splitmate < db/tests/consistency_test.sql
 ```
 
 Progress is tracked in [TODO](#todo).
 
 ### 5.2 NoSQL (MongoDB)
 
-`TODO` Collection `activity_logs`: one document per user action (view group, search, open expense, API call, with timestamp and metadata). It will be used for at least one analysis query (e.g. most-used features, active hours).
+Collection `activity_logs`, written by `backend/app/logging_mw.py`: one document per API request
+`{user_id, method, path, route, query, status, duration_ms, at}`.
+`TODO`: richer events (searches, opened records) and ≥1 analysis query (e.g. most-used features, active hours).
 
 ## 6. API sketch
 
@@ -182,43 +201,51 @@ All endpoints are under `/api`. Interactive docs are at `http://localhost:8000/d
 
 | Method | Path | Description |
 |---|---|---|
+| GET | `/health` | Postgres + Mongo status |
 | POST | `/auth/register`, `/auth/login` | Account |
+| GET / PUT | `/auth/me`, `/auth/password` | Current user / change password |
+| GET | `/currencies`, `/categories` | Reference data for forms |
 | GET/POST | `/groups` | List my groups / create a group |
+| GET | `/groups/{id}`, `/groups/{id}/members`, `/groups/{id}/history` | Group detail |
 | POST/DELETE | `/groups/{id}/members/me` | Join / leave |
 | PATCH | `/groups/{id}/settlement-mode` | Original → Simplified (one-way) |
 | GET/POST | `/groups/{id}/expenses` | List / create expenses |
-| PATCH/DELETE | `/expenses/{id}` | Edit / soft delete |
+| GET/PUT/DELETE | `/expenses/{id}` | Detail / edit (send `version`) / soft delete |
 | GET/POST | `/groups/{id}/repayments` | List / create repayments |
 | GET/POST | `/groups/{id}/exchanges` | Simplified mode only |
 | POST | `/transfers` | Move a debt from group A to group B |
-| GET | `/groups/{id}/balances` | Balances per member per currency + suggestions |
+| GET | `/groups/{id}/balances`, `/debts`, `/suggestions` | Balances, original-mode debts, who should pay whom |
 | GET | `/me/records` | My records across groups |
-| `*` | `/admin/...` | `TODO` Operator features |
+| `*` | `/admin/...` | Operator features (role = operator) |
 
 ## 7. Getting started
 
-> `TODO` These steps will work once the scaffolding is in place.
+Needs: Docker Desktop (running), Python 3.12+, Node 20+.
 
 ```bash
-# 1. Start databases
+# 1. Databases. The first start creates the schema, rules, indexes and
+#    reference data automatically (files in db/, see docker-compose.yml).
 cp .env.example .env
 docker compose up -d
 
-# 2. Create schema and load data
-psql "$DATABASE_URL" -f db/schema.sql -f db/constraints.sql -f db/indexes.sql
-python db/seed/generate.py
-
-# 3. Backend
+# 2. Backend (terminal 1)
 cd backend
-python -m venv .venv && source .venv/bin/activate
+python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-uvicorn app.main:app --reload        # http://localhost:8000/docs
+uvicorn app.main:app --reload        # API docs: http://localhost:8000/docs
 
-# 4. Frontend (new terminal)
+# 3. Frontend (terminal 2)
 cd frontend
 npm install
-npm run dev                          # http://localhost:5173
+npm run dev                          # app: http://localhost:5173
 ```
+
+Check: `curl localhost:8000/api/health` → `{"postgres":"ok","mongo":"ok"}`.
+
+- **Reset the database:** `docker compose down -v && docker compose up -d` (wipes all data, reruns the init files).
+- **Make someone an operator:** `docker compose exec postgres psql -U splitmate -d splitmate -c "UPDATE users SET role='operator' WHERE email='you@example.com'"`, then log in again.
+- **Port 5432 already in use** (a local Postgres): set `PG_PORT=5433` in `.env` and change the port in `DATABASE_URL` to match.
+- `TODO`: `db/seed/generate.py` for the large demo data set.
 
 ### Restoring from backup
 
