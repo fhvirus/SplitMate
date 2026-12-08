@@ -224,6 +224,19 @@ SplitMate/
     └── concurrency.md          # transactions and locks
 ```
 
+### Writing SQL in the backend (avoid SQL injection)
+
+All SQL is plain text passed to psycopg. User input **must** go in as parameters, never into the SQL string:
+
+```python
+conn.execute("SELECT * FROM users WHERE email = %s", (email,))          # OK: value sent separately
+conn.execute(f"SELECT * FROM users WHERE email = '{email}'")            # NEVER: f-string / + / .format()
+```
+
+- Joining **constant** SQL pieces is fine (e.g. `GROUP_SELECT + "WHERE g.group_id = %s"`), as long as no user input is in them.
+- A column or sort direction chosen by the user (e.g. `?sort=amount`): map it through a fixed dict of allowed values, or use `psycopg.sql.Identifier`.
+- `LIKE` search: pass `"%" + q + "%"` as a parameter (that's safe); the user's `%` and `_` still act as wildcards, which is acceptable here.
+
 ## 5. Data model
 
 ### 5.1 Relational (PostgreSQL)
