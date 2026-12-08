@@ -7,7 +7,123 @@ Users create or join groups and record shared expenses, repayments and currency 
 > **Status (2026-12-09):** database, login/register, groups (create, join, leave, mode switch, history), expenses,
 > repayments, balances, debts, settlement suggestions and "my records" work in the API, with tests. Transfers, operator
 > features and exchanges are next; endpoints not built yet return **HTTP 501 `TODO: …`**.
-> The web app has login and groups only so far. Full list: [TODO](#todo).
+> The web app has login and groups only so far. What's left: [TODO](#todo) below.
+
+## Contents
+
+- [TODO](#todo): deadlines, what's left, what's done
+- [Documentation](#documentation): which document answers which question
+- Getting started
+  - [Requirements](#requirements): what to install
+  - [Quick Start](#quick-start): start the system, everyday commands
+  - [Running tests](#running-tests)
+- How the system is built
+  - [1. Tech stack](#1-tech-stack)
+  - [2. Architecture](#2-architecture)
+  - [3. Roles](#3-roles)
+  - [4. Repository layout](#4-repository-layout), including [writing SQL safely](#writing-sql-in-the-backend-avoid-sql-injection)
+  - [5. Data model](#5-data-model)
+  - [6. API](#6-api-sketch)
+  - [7. Setup details](#7-setup-details): when the Quick Start fails
+  - [8. Demo walkthrough](#8-demo-walkthrough)
+
+---
+
+## TODO
+
+**Deadlines:** code + report + video **Mon 12/14, 23:59** · live demo **Wed 12/16** · peer feedback **Wed 12/30, 08:00**
+
+- **Who does what:** [docs/work-split.md](docs/work-split.md) (4 packages, milestones). To claim an item, open a GitHub issue for it and assign yourself.
+- **Every course requirement**, with page references to the spec: [docs/requirements.md](docs/requirements.md). The report, video and demo are tracked there.
+
+### Still to do
+
+**Backend**
+- [ ] Cross-group debt transfer (`routers/transfers.py`). Save its source-group repayment with `insert_repayment()` from `routers/repayments.py`.
+- [ ] Exchanges: create, list, delete (simplified-mode groups only)
+- [ ] Operator features: currencies, rates, categories, suspend users, overview report
+- [ ] Write `audit_logs` rows for exchanges, transfers and operator actions, in the same transaction (`services/audit.py`)
+- [ ] Later (decisions D3/D4): FX cross rates via EUR (`services/fx.py`); suggestions and charts in the base currency
+
+**Data and performance**
+- [ ] Real ECB daily exchange rates (`db/seed/load_rates.py`)
+- [ ] Data generator (`db/seed/`): realistic users, groups and expenses, at least 1M rows in `expenses`.
+  Commit every ~10k expenses: the R1/R2 checks wait in memory until COMMIT (~9 per 4-person expense).
+  Expect ~1.8 ms per expense through the triggers, so ~30 min for 1M. If Postgres exits with code 137, set `PG_MEM_LIMIT=2g`.
+- [ ] Indexes for specific queries, with `EXPLAIN ANALYZE` before and after, and 2+ versions of the slowest query → `docs/performance.md`
+- [ ] Backups: `pg_dump` + `mongodump` into `db/backup/`
+
+**NoSQL (MongoDB)**
+- [ ] Design of the `activity_logs` documents (page views, searches, actions)
+- [ ] Richer events: search terms, which group or expense was opened
+- [ ] At least one analysis query on the logs
+
+**Frontend**
+- [ ] Group page: records, balances, debts, suggestions, history
+- [ ] Forms: expense, repayment, exchange, transfer
+- [ ] Operator pages
+- [ ] On HTTP 409, show the server's message (`detail`): it says whether someone else edited the record ("Reload") or why the change isn't allowed
+- [ ] A click-through checklist to run by hand before the demo (`docs/demo-checklist.md`)
+
+**Security, before the demo**
+- [ ] Set a real `JWT_SECRET` on the demo laptop. The default `dev-only-secret-change-me` is public, so anyone who can reach the app can sign a login token for any user, operators too.
+  Fix: put `JWT_SECRET=<output of openssl rand -hex 32>` in `.env`. Changing it logs everyone out.
+
+**Team decisions**
+- [ ] Keep `expenses.amount` (controlled redundancy), or drop it
+- [ ] Does an exchange always need 2 people? (The proposal says 「至多兩位」.)
+
+**Minor (if time allows)**
+- [ ] Ratio weights: reject more than 4 decimals (`schemas.Weight`, `decimal_places=4`). Today `1.23456` is stored as `1.2346`,
+  so re-sending the original form looks like a money edit (a wrong 409 on an expense with repayments).
+- [ ] Soft-deleting an expense doesn't lock its members' rows, so a leave at that exact moment can miss the change in balance
+  (`shortcut:` note in `db/constraints.sql`, R11).
+
+<details>
+<summary><b>Done so far</b> (click to expand)</summary>
+
+**Decisions** (details in [docs/decisions.md](docs/decisions.md))
+- [x] D1: an expense with repayments: only title, date, category and notes can change
+- [x] D2: balances come from unpaid debts (original mode, and pre-switch records), plus simplified-mode records
+- [x] D3: settlement suggestions per currency, for now
+- [x] D5: an expense with repayments can't be deleted (R8); members who left can't be on new records (R3)
+- [x] D6: leaving needs a zero balance in every currency, and in original mode no unpaid debts (R11)
+
+**Database**
+- [x] Schema: 15 tables (`db/schema.sql`); revised proposal and ERD in sync with it
+- [x] Consistency rules R1–R11, enforced by triggers, each with tests (`db/constraints.sql`, `db/tests/`, [docs/rules.md](docs/rules.md))
+- [x] Locks so that two people saving at the same time can't break a rule ([docs/concurrency.md](docs/concurrency.md))
+- [x] Reference data: 12 currencies, 12 categories (`db/seed/reference_data.sql`)
+- [x] Baseline indexes on foreign keys (`db/indexes.sql`)
+
+**Backend**
+- [x] Whole stack in Docker Compose, with hot reload and memory caps
+- [x] Accounts: register, log in, change password, JWT, user/operator roles
+- [x] Groups: list, create, detail, members, join, leave, switch to simplified mode (one way), history
+- [x] Expenses: create, list, detail, edit (stale version → 409), soft delete; debts generated in original mode
+- [x] Repayments: create, list, detail, edit (409), soft delete; allocations to debts in original mode
+- [x] Balances per currency plus a total per member in the base currency; debt list with a status filter; settlement suggestions
+- [x] My records across groups (`GET /me/records`)
+- [x] `audit_logs` rows for groups, expenses and repayments, in the same transaction
+- [x] Activity log: one MongoDB document per API request (`backend/app/logging_mw.py`)
+
+**Tests**
+- [x] `pytest` with a throwaway database, run by GitHub Actions on every push
+- [x] ~190 tests: every DB rule, every endpoint above, and races between two connections
+- [x] Spec tests (contracts) for endpoints not built yet: 5 left (exchanges, transfer, operator)
+
+**Security**
+- [x] Ports published to this laptop only (`127.0.0.1:` in `docker-compose.yml`), so nobody on shared Wi-Fi can reach Postgres or the app.
+  If other laptops must join the demo, open 5173 only (drop its `127.0.0.1:`), and set `JWT_SECRET` first.
+- [x] Passwords limited to 72 bytes (bcrypt ignores the rest), on register, password change and the demo seed
+- [x] SQL injection: every query uses parameters ([how](#writing-sql-in-the-backend-avoid-sql-injection))
+
+**Frontend**
+- [x] Log in, register; list and create groups; group page with members
+
+</details>
+
+---
 
 ## Documentation
 
@@ -20,16 +136,15 @@ Users create or join groups and record shared expenses, repayments and currency 
 | See how the schema **differs from the revised proposal** | [docs/schema.md](docs/schema.md), [docs/proposal-mismatches.md](docs/proposal-mismatches.md) |
 | Know **why** the schema changed after TA feedback | [docs/schema-changes.md](docs/schema-changes.md) |
 | See every **business rule**, where it's enforced and its test | [docs/rules.md](docs/rules.md) |
-| See **team decisions** made after the proposal (D1–D5) | [docs/decisions.md](docs/decisions.md) |
+| See **team decisions** made after the proposal (D1–D6) | [docs/decisions.md](docs/decisions.md) |
 | **Transactions and concurrency** (locks, 409 on conflicts) | [docs/concurrency.md](docs/concurrency.md) |
 | The **SQL of each feature** (for the report) | [docs/sql-features.md](docs/sql-features.md) |
 | **Indexes and performance** | [docs/performance.md](docs/performance.md) |
-| **Security** status | [TODO → Security](#security-audit-2026-12-08) |
-| **Run the tests** / see them in the browser | [Quick Start](#quick-start) table (`pytest`, HTML report) |
+| **Security** status | [TODO](#todo) (Security, before the demo); done items under "Done so far" |
+| **Run the tests** / see them in the browser | [Running tests](#running-tests) |
 | See **what's left to do** | [TODO](#todo) (code), [docs/requirements.md](docs/requirements.md) (course requirements, with spec page refs) |
+| Work on the code with an **AI agent** (or as a new teammate): rules, commands, decisions | [AGENTS.md](AGENTS.md) |
 | Write **backend SQL** safely | [Writing SQL in the backend](#writing-sql-in-the-backend-avoid-sql-injection) |
-
-**This README:** [Requirements](#requirements) · [Quick Start](#quick-start) · [TODO](#todo) · [1. Tech stack](#1-tech-stack) · [2. Architecture](#2-architecture) · [3. Roles](#3-roles) · [4. Repository layout](#4-repository-layout) · [5. Data model](#5-data-model) · [6. API](#6-api-sketch) · [7. Setup details](#7-setup-details) · [8. Demo walkthrough](#8-demo-walkthrough)
 
 ## Requirements
 
@@ -90,7 +205,7 @@ docker compose exec backend pytest      # with the dev stack running (Quick Star
 cd backend && source .venv/bin/activate && pip install -r requirements-dev.txt && pytest
 ```
 
-Reading the result, e.g. `184 passed, 5 xfailed`:
+Reading the result, e.g. `186 passed, 5 xfailed`:
 
 | Symbol | Meaning | What to do |
 |---|---|---|
@@ -102,100 +217,6 @@ Reading the result, e.g. `184 passed, 5 xfailed`:
 **Building an endpoint?** Its spec tests are in `backend/tests/test_spec_*.py`. The docstring at the top of each file is the **contract**: the URL, status codes and response shape the frontend will rely on. Make those tests pass, delete their `@spec` lines, and add a test or two of your own. Run a single file with `pytest tests/test_spec_expenses.py`.
 
 GitHub runs the same tests on every push and pull request (`.github/workflows/test.yml`). **Don't merge a pull request with a red ❌.**
-
----
-
-## TODO
-
-**Deadlines:** code + report + video **12/14 (Mon) 23:59** · live demo **12/16 (Wed)** · peer feedback **12/30 (Wed) 08:00**. Every course requirement: [`docs/requirements.md`](docs/requirements.md).
-
-**Who does what:** [docs/work-split.md](docs/work-split.md) (4 packages, milestones).
-
-To claim an item, open a GitHub issue for it and assign yourself (keeps names out of the repo).
-
-### Decisions (team)
-- [ ] Keep `expenses.amount` (controlled redundancy) or drop it
-- [ ] Exchange always needs 2 people (proposal said 「至多兩位」)
-- [x] Leaving needs a zero balance in every currency (R11), D6
-- [x] Block deleting an expense that already has repayments: kept (R8). See [`docs/decisions.md`](docs/decisions.md) D5
-- [x] Members who left can't be added to new records: kept (R3), D5
-- [x] Editing an expense that has repayments: only non-money fields (title, date, category, notes), D1
-- [x] Balances come from unpaid debts (original mode, and pre-switch records in simplified mode), D2
-- [x] Settlement suggestions per currency for now, D3
-
-### Database (PostgreSQL)
-- [x] Schema: 15 tables (`db/schema.sql`)
-- [x] Consistency rules R1–R11 + tests (`db/constraints.sql`, `db/tests/`)
-- [x] Revised proposal + ERD synced with schema
-- [x] Reference data seed: 12 currencies, 12 categories (`db/seed/reference_data.sql`)
-- [ ] Real ECB daily exchange rates (`db/seed/load_rates.py`)
-- [ ] Data generator (`db/seed/`): realistic users/groups/expenses, ≥1M rows in `expenses`
-  - Commit every ~10k expenses: the R1/R2 checks queue in memory until COMMIT (~9 per 4-person expense).
-    Measured ~1.8 ms per expense through the triggers → ~30 min for 1M. Use `PG_MEM_LIMIT=2g` if Postgres exits with 137.
-- [x] Baseline FK indexes (`db/indexes.sql`)
-- [ ] Query-specific indexes + `EXPLAIN ANALYZE` before/after → `docs/performance.md`
-- [ ] Optimize the slowest query (compare ≥2 SQL versions)
-- [ ] Backup files: `pg_dump` + `mongodump` in `db/backup/`
-
-### Tests
-- [x] Test bench: `pytest` + throwaway DB + GitHub Actions (`backend/tests/`)
-- [x] Tests for built parts: auth, groups, DB rules, concurrent repayments, 16 SQL rule tests
-- [x] Spec tests (contracts) for every unbuilt endpoint, marked `@spec` (5 left: exchanges, transfer, operator)
-- [ ] Manual frontend checklist before the demo (`docs/demo-checklist.md`)
-
-### NoSQL (MongoDB)
-- [ ] `activity_logs` collection design (page views, searches, actions)
-- [x] Backend middleware writes one log per API request (`backend/app/logging_mw.py`)
-- [ ] Richer events: searches, which group/expense was opened
-- [ ] ≥1 analysis query on the logs
-
-### Backend (FastAPI)
-- [x] Scaffold: `docker-compose.yml`, `.env.example`, `backend/app/` (db pool, config, main)
-- [x] Whole stack in Docker Compose with mounted source + hot reload, memory caps
-- [x] Auth: register, login, change password, JWT, role check (user / operator)
-- [x] Groups: list, create, detail, members
-- [x] Groups: join, leave (+ demo seed: demo, alice, bob, carol in "Demo group")
-- [x] Groups: switch settlement mode (one way, logged once), history (`audit_logs`, paged)
-- [x] Tests: `docker compose exec backend pytest` (DB rule cases, API, settlement, concurrency); every rule mapped in `docs/rules.md`
-- [x] Expenses: create / list / detail / edit (optimistic lock → 409, D1) / soft delete, debt generation (`routers/expenses.py`, `tests/test_expenses.py`)
-- [x] Repayments: create with allocations (original) / plain (simplified), list, detail, edit (409), soft delete (`routers/repayments.py`, `tests/test_repayments.py`)
-- [ ] Exchanges (simplified mode; D4: later)
-- [x] Balances (per currency, D2) + debt list (`?status=open|unpaid|partial|settled`) + settlement suggestions (per currency, D3) (`routers/balances.py`, `tests/test_balances.py`)
-- [x] Balance view for D2: `v_member_balances` (unpaid debts + simplified-mode records)
-- [x] Base-currency total per member on `GET /balances` (latest stored rate, direct or inverse pair; null if no rate)
-- [ ] Later (D3/D4): exchange endpoints; FX cross rates via EUR (`services/fx.py`); suggestions + visualization in base currency
-- [ ] Cross-group debt transfer
-- [x] My records across groups (`GET /me/records`, optional `group_id`)
-- [ ] Operator: currencies, rates, categories, suspend users, reports
-- [ ] Write `audit_logs` in the same transaction as each change (`services/audit.py`): groups, expenses and repayments do; exchanges, transfers and operator actions will
-  - Fixed: `write_audit` now stores dates and Decimal amounts as strings, so `summary=body.model_dump()` is safe (audit 2026-12-08).
-- [x] `services/settlement.py`: `compute_splits` (per-currency decimals, input checks → 422), `generate_debts` + tests
-- [x] `services/settlement.py`: `suggest_repayments` (shares the greedy matching with `generate_debts`)
-
-### Security (audit 2026-12-08)
-- [x] **Ports published to this laptop only** (`127.0.0.1:` in `docker-compose.yml`), so nobody on shared Wi-Fi can reach Postgres
-  (password `splitmate` is public) or the app. If other laptops must join the demo, open 5173 only (drop its `127.0.0.1:`), and set `JWT_SECRET` first.
-- [ ] **Set a real `JWT_SECRET` on the demo laptop.** The default `dev-only-secret-change-me` is public, so anyone who can reach the app can sign a login token for any user id (operators too).
-  Fix: put `JWT_SECRET=<output of openssl rand -hex 32>` in `.env`. Changing it logs everyone out.
-- [x] Passwords are limited to 72 **bytes** (bcrypt ignores the rest; 24 Chinese characters = 72 bytes), on register, password change and demo seed.
-- [x] SQL injection: all queries use parameters (see "Writing SQL in the backend").
-
-### Frontend (React)
-- [x] Login / register
-- [x] Group list + create; group page shows members
-- [ ] Group page: records, balances, suggestions
-- [ ] Forms: expense, repayment, exchange, transfer
-- [ ] Operator pages
-- [ ] Show "edited by someone else, reload" on 409
-
-### Report, video, demo, feedback
-Tracked point by point, with page references to the course spec, in [`docs/requirements.md`](docs/requirements.md).
-
-### Minor (do if time allows)
-- [ ] Ratio weights: reject more than 4 decimals (`schemas.Weight`, `decimal_places=4`). Today `1.23456` is stored
-  rounded to `1.2346`; re-sending the original form then looks like a money edit (wrong 409 on an expense with repayments).
-- [ ] Soft-deleting an expense doesn't lock its members' rows, so a leave at that exact moment can miss the
-  change in balance (`shortcut:` note in `db/constraints.sql`, R11).
 
 ---
 
@@ -281,14 +302,14 @@ SplitMate/
 │   ├── Dockerfile              # dev image: deps only, src/ is mounted
 │   ├── vite.config.js          # proxies /api and /docs to the backend
 │   └── src/
-│       ├── api.js              # fetch wrapper, adds JWT, ApiError (409 = conflict)
+│       ├── api.js              # fetch wrapper, adds JWT, ApiError (message = server detail)
 │       ├── auth.jsx            # login state
 │       └── pages/              # Login, Register, Groups done; GroupDetail, Admin partly TODO
 └── docs/
     ├── schema.md               # how to see the schema; differences from the revised proposal
     ├── schema-diagram.md       # ER diagram (Mermaid), generated from the DB
     ├── schema-changes.md       # what changed since the proposal
-    ├── decisions.md            # team decisions after the revised proposal (D1–D5)
+    ├── decisions.md            # team decisions after the revised proposal (D1–D6)
     ├── proposal-mismatches.md  # where the repo differs from the revised proposal
     ├── user-guide.md           # first-time user guide: start, register, log in, groups
     ├── rules.md                # every business rule: where enforced, which test
