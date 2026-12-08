@@ -19,6 +19,8 @@ Rule checks that read another table lock what they read, for the same reason as 
 
 | Alice saves an expense shared with bob while he leaves | Bob leaves with a debt he can never repay (breaks R11) | The save holds `FOR SHARE` on bob's membership row (R3), so his leave waits; the R11 trigger then counts the new debt and rejects it | `test_add_first_then_leave_is_rejected` |
 
+| A member switches to simplified while another saves an expense or repayment | The save read "original" at the start, then the DB rejects its debts/allocations: a confusing 422 | The create endpoints read the mode with `group_mode()` (`FOR SHARE`) before doing anything: the switch waits for the save, or the save waits and then uses the new mode (no debts) | `test_switch_while_saving_an_expense` |
+
 Why the foreign key doesn't already do this: inserting an expense takes only `FOR KEY SHARE` on its group, and changing `settlement_mode` (not a key column) takes `FOR NO KEY UPDATE`; those two don't conflict.
 
 ## Demo script (≥2 clients)

@@ -134,3 +134,24 @@ def test_add_first_then_leave_is_rejected(debt, db):
     delete_expense(db, debt)
     err = race(add_expense_shared_with_bob, leave_bob, debt)
     assert isinstance(err, psycopg.errors.CheckViolation) and "unsettled balance" in str(err)
+
+
+def test_switch_while_saving_an_expense(client, trio):
+    """A member switches to simplified while another saves an expense. The save
+    waits for the switch, then sees the new mode: saved without debts (not a 422)."""
+    t = trio()
+    body = {"title": "Dinner", "expense_date": "2026-12-01", "currency": "TWD", "amount": "300",
+            "split_method": "equal", "payers": [{"user_id": t["a"]["user_id"], "paid_amount": "300"}],
+            "splits": [{"user_id": t[k]["user_id"]} for k in "abc"]}
+    result = {}
+    with psycopg.connect(TEST_URL) as conn1:
+        switch_to_simplified(conn1, {"group": t["group"]})
+        save = threading.Thread(target=lambda: result.update(
+            r=client.post(f"/api/groups/{t['group']}/expenses", headers=t["a"]["headers"], json=body)))
+        save.start()
+        time.sleep(0.5)
+        assert save.is_alive(), "the save should wait for the switch"
+        conn1.commit()
+    save.join(timeout=10)
+    assert result["r"].status_code == 201, result["r"].text
+    assert result["r"].json()["debts"] == []

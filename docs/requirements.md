@@ -7,6 +7,9 @@ Quotes are short excerpts; when in doubt, the PDF wins.
 Status: ✅ done · 🟡 partly / material exists but not final · ❌ not started.
 Put your name in **Who** when you take an item.
 
+**"Proposal" below** means the revised proposal (`proposal_revised.tex`, ERD sources `erd_*.tex`, PDF). It is **not in this
+repo** during development; ask the team for the folder. Copy what the report needs into the repo before submitting.
+
 ## Deadlines (§1, p.1, 表 1)
 
 | Item | Deadline | Ref |
@@ -53,9 +56,9 @@ Put your name in **Who** when you take an item.
 
 | # | Requirement | Ref | Status | Where / notes | Who |
 |---|---|---|---|---|---|
-| G1 | All code on GitHub | §4.1 p.5 | ✅ | | |
+| G1 | All code on GitHub | §4.1 p.5 | 🟡 | Pushed, but on `feature/backend-core`. **Merge into `main`** (what TAs clone) before 12/14; delete this note once merged | |
 | G2 | `README.md` with intro, **install steps**, and a short example or tutorial | §4.1 p.5 | ✅ | README Quick Start, [user-guide.md](user-guide.md) | |
-| G3 | TAs follow the README: install problems cost **up to 10 points** → test on a clean machine | §4.1 p.5 | ❌ | Someone runs Quick Start on a fresh clone / other laptop | |
+| G3 | TAs follow the README: install problems cost **up to 10 points** → test on a clean machine | §4.1 p.5 | ❌ | Someone runs Quick Start on a fresh clone **of `main`** on another laptop | |
 
 ## 5. Written report (≤20 A4 pages, PDF on NTU COOL; §4.2, p.5–7)
 

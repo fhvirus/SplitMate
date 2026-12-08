@@ -158,6 +158,9 @@ def list_repayments(
 @router.post("/groups/{group_id}/repayments", response_model=RepaymentOut, status_code=201)
 def create_repayment(group_id: UUID, body: RepaymentIn, user: CurrentUser, conn: Conn):
     group = require_member(conn, group_id, user["user_id"])
+    # Read the mode with a lock (group_mode, FOR SHARE): a concurrent switch to
+    # simplified waits for this save, or this save sees the new mode.
+    group["settlement_mode"] = conn.execute("SELECT group_mode(%s) AS m", (group_id,)).fetchone()["m"]
     allocations = _check(conn, group, body, None)
     repayment_id = conn.execute(
         """

@@ -176,6 +176,9 @@ def list_expenses(
 @router.post("/groups/{group_id}/expenses", response_model=ExpenseDetailOut, status_code=201)
 def create_expense(group_id: UUID, body: ExpenseIn, user: CurrentUser, conn: Conn):
     group = require_member(conn, group_id, user["user_id"])
+    # Read the mode with a lock (group_mode, FOR SHARE): a concurrent switch to
+    # simplified waits for this save, or this save sees the new mode.
+    group["settlement_mode"] = conn.execute("SELECT group_mode(%s) AS m", (group_id,)).fetchone()["m"]
     minor_unit = _check_reference(conn, body, None)
     payers, splits = _money(body, minor_unit)
     expense_id = conn.execute(
