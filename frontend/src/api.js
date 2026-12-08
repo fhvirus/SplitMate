@@ -29,10 +29,6 @@ export class ApiError extends Error {
     super(formatDetail(detail));
     this.status = status;
   }
-  // 409 on edit = someone else changed the record (optimistic locking)
-  get isConflict() {
-    return this.status === 409;
-  }
 }
 
 export function getToken() {

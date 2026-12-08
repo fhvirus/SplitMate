@@ -20,6 +20,7 @@
 --       with the right people on each side; deleted only together    (deferred)
 --   R10 updated_at / version bumped on every update (optimistic locking)
 --   R11 a member can leave only with a zero balance in every currency
+--       (original mode: and no unpaid debt owed by or to them)
 
 BEGIN;
 
@@ -514,6 +515,14 @@ BEGIN
         IF FOUND THEN
             RAISE EXCEPTION 'You still have an unsettled balance (% %) in this group. Settle up before leaving.',
                   b.currency, b.balance USING ERRCODE = 'check_violation';
+        END IF;
+        -- Original mode settles debt by debt: a net 0 (owing B 100, owed 100 by C)
+        -- would leave C's debt to someone who can no longer be repaid (R3).
+        IF group_mode(NEW.group_id) = 'original' AND EXISTS (
+            SELECT 1 FROM v_debt_status
+            WHERE group_id = NEW.group_id AND remaining > 0 AND NEW.user_id IN (debtor_id, creditor_id)) THEN
+            RAISE EXCEPTION 'You still have unpaid debts in this group. Settle them before leaving.'
+                  USING ERRCODE = 'check_violation';
         END IF;
     END IF;
     RETURN NEW;

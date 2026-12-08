@@ -20,7 +20,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from psycopg import Connection
 
 from ..auth import Conn, CurrentUser
-from ..deps import require_member
+from ..deps import currency_minor_unit, require_member
 from ..schemas import RepaymentIn, RepaymentOut, RepaymentUpdateIn
 from ..services.audit import write_audit
 from ..services.settlement import check_precision
@@ -86,10 +86,8 @@ def _check(conn: Connection, group: dict, body: RepaymentIn, old: dict | None) -
     (a fixed order, so two repayments lock their debts in the same order)."""
     if body.payer_id == body.payee_id:
         _bad("Payer and payee must be different people")
-    cur = conn.execute("SELECT minor_unit, is_active FROM currencies WHERE code = %s", (body.currency,)).fetchone()
-    if not cur or (not cur["is_active"] and (old is None or old["currency"] != body.currency)):
-        _bad(f"Unknown or inactive currency: {body.currency}")
-    check_precision(body.amount, cur["minor_unit"], "amount")  # SplitError -> 422 (main.py)
+    minor_unit = currency_minor_unit(conn, body.currency, old and old["currency"])
+    check_precision(body.amount, minor_unit, "amount")  # SplitError -> 422 (main.py)
 
     allocations = sorted((a.model_dump() for a in body.allocations), key=lambda a: a["debt_id"])
     if group["settlement_mode"] == "simplified":
@@ -121,7 +119,7 @@ def _check(conn: Connection, group: dict, body: RepaymentIn, old: dict | None) -
         if (d["debtor_id"], d["creditor_id"]) != (body.payer_id, body.payee_id):
             _bad(f"Debt {a['debt_id']} is owed by user {d['debtor_id']} to user {d['creditor_id']}, "
                  f"not by {body.payer_id} to {body.payee_id}")
-        check_precision(a["paid_amount"], cur["minor_unit"], "paid amount")
+        check_precision(a["paid_amount"], minor_unit, "paid amount")
         check_precision(a["applied_amount"], d["minor_unit"], "applied amount")
         if d["currency"] == body.currency and a["paid_amount"] != a["applied_amount"]:
             _bad(f"Debt {a['debt_id']} is in {body.currency} too, so paid and applied amounts must be equal")

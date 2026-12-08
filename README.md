@@ -173,9 +173,8 @@ To claim an item, open a GitHub issue for it and assign yourself (keeps names ou
 - [x] `services/settlement.py`: `suggest_repayments` (shares the greedy matching with `generate_debts`)
 
 ### Security (audit 2026-12-08)
-- [ ] **Publish ports to this laptop only.** `docker-compose.yml` publishes Postgres (5432) and the web app (5173) on every network interface (`0.0.0.0`).
-  On shared Wi-Fi (e.g. the live demo), anyone can run `psql -h <laptop-ip> -U splitmate` with the password `splitmate` from this README and read or change all data.
-  Fix: `"127.0.0.1:${PG_PORT:-5432}:5432"` and `"127.0.0.1:${WEB_PORT:-5173}:5173"`. Only open 5173 to the network if other laptops must join the demo.
+- [x] **Ports published to this laptop only** (`127.0.0.1:` in `docker-compose.yml`), so nobody on shared Wi-Fi can reach Postgres
+  (password `splitmate` is public) or the app. If other laptops must join the demo, open 5173 only (drop its `127.0.0.1:`), and set `JWT_SECRET` first.
 - [ ] **Set a real `JWT_SECRET` on the demo laptop.** The default `dev-only-secret-change-me` is public, so anyone who can reach the app can sign a login token for any user id (operators too).
   Fix: put `JWT_SECRET=<output of openssl rand -hex 32>` in `.env`. Changing it logs everyone out.
 - [x] Passwords are limited to 72 **bytes** (bcrypt ignores the rest; 24 Chinese characters = 72 bytes), on register, password change and demo seed.

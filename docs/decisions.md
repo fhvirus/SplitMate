@@ -81,6 +81,8 @@ currency from the latest stored rate, proposal 1.2.3), debt list, and suggestion
 
 **Decision:** a member can leave a group only when their balance (D2, `v_member_balances`) is 0 in
 every currency: they owe nothing and are owed nothing. Rule R11, DB trigger `leave_needs_zero_balance`.
+In original mode, every debt owed by or to them must also be paid: a net 0 can hide a debt
+owed to them (2026-12-09 audit).
 
 **Why:** R3 stops a member who left from being on new records, including repayments. Someone who
 left with a debt could never repay it (and nobody could repay one owed to them) without re-joining.

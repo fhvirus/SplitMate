@@ -112,6 +112,16 @@ def test_leave_needs_a_zero_balance_original_mode(client, trio):
     assert _leave(client, t, "a").status_code == 204
 
 
+def test_leave_needs_no_open_debts_in_original_mode(client, trio):
+    """Alice owes bob 100 and carol owes alice 100: alice's net is 0, but if she
+    left, carol could never repay her (R3). So she can't leave yet."""
+    t = trio()
+    _expense(client, t, 200, payer="b", splitters="ab")
+    _expense(client, t, 200, payer="a", splitters="ac")
+    r = _leave(client, t, "a")
+    assert r.status_code == 422 and "unpaid debts" in r.json()["detail"], r.text
+
+
 def test_leave_needs_a_zero_balance_simplified_mode(client, trio):
     t = trio("simplified")
     _expense(client, t, 300)                          # alice +200, bob -100, carol -100

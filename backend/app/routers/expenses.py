@@ -21,7 +21,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from psycopg import Connection
 
 from ..auth import Conn, CurrentUser
-from ..deps import require_member
+from ..deps import currency_minor_unit, require_member
 from ..schemas import ExpenseDetailOut, ExpenseIn, ExpenseOut, ExpenseUpdateIn
 from ..services.audit import write_audit
 from ..services.settlement import check_payers, compute_splits, generate_debts
@@ -103,14 +103,12 @@ def _load_for_write(conn: Connection, expense_id: int, user_id: int) -> dict:
 def _check_reference(conn: Connection, body: ExpenseIn, old: dict | None) -> int:
     """Currency and category must exist and be active (a deactivated one can
     stay on an old expense, but can't be newly chosen). Returns minor_unit."""
-    cur = conn.execute("SELECT minor_unit, is_active FROM currencies WHERE code = %s", (body.currency,)).fetchone()
-    if not cur or (not cur["is_active"] and (old is None or old["currency"] != body.currency)):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Unknown or inactive currency: {body.currency}")
+    minor_unit = currency_minor_unit(conn, body.currency, old and old["currency"])
     if body.category_id is not None and (old is None or old["category_id"] != body.category_id):
         cat = conn.execute("SELECT is_active FROM categories WHERE category_id = %s", (body.category_id,)).fetchone()
         if not cat or not cat["is_active"]:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Unknown or inactive category: {body.category_id}")
-    return cur["minor_unit"]
+    return minor_unit
 
 
 def _money(body: ExpenseIn, minor_unit: int) -> tuple[list[dict], list[dict]]:

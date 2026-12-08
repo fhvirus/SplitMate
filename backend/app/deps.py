@@ -12,6 +12,15 @@ def todo(what: str) -> NoReturn:
     raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, f"TODO: {what}")
 
 
+def currency_minor_unit(conn: Connection, code: str, old_code: str | None = None) -> int:
+    """minor_unit of a currency that may be used, else 422. A deactivated
+    currency can stay on an existing record (old_code), but can't be newly chosen."""
+    cur = conn.execute("SELECT minor_unit, is_active FROM currencies WHERE code = %s", (code,)).fetchone()
+    if not cur or (not cur["is_active"] and code != old_code):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Unknown or inactive currency: {code}")
+    return cur["minor_unit"]
+
+
 def require_member(conn: Connection, group_id: UUID, user_id: int) -> dict:
     """Return the group row if `user_id` is a current member, else 404.
 
