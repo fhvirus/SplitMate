@@ -155,27 +155,39 @@ def list_repayments(
     return _attach_allocations(conn, rows)
 
 
-@router.post("/groups/{group_id}/repayments", response_model=RepaymentOut, status_code=201)
-def create_repayment(group_id: UUID, body: RepaymentIn, user: CurrentUser, conn: Conn):
-    group = require_member(conn, group_id, user["user_id"])
+def insert_repayment(conn: Connection, group_id: UUID, body: RepaymentIn, actor_id: int,
+                     transfer_id: UUID | None = None) -> int:
+    """Check and save one repayment with its allocations; return its id.
+
+    Shared with the debt-transfer endpoint (the source-group half of a transfer).
+    Raises HTTPException (404 not a member, 422 bad input); DB rules raise at the latest at the end.
+    """
+    group = require_member(conn, group_id, actor_id)
     # Read the mode with a lock (group_mode, FOR SHARE): a concurrent switch to
     # simplified waits for this save, or this save sees the new mode.
     group["settlement_mode"] = conn.execute("SELECT group_mode(%s) AS m", (group_id,)).fetchone()["m"]
     allocations = _check(conn, group, body, None)
     repayment_id = conn.execute(
         """
-        INSERT INTO repayments (group_id, payer_id, payee_id, currency, amount, repayment_date, notes, created_by)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO repayments (group_id, payer_id, payee_id, currency, amount, repayment_date, notes,
+                                created_by, transfer_id)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
         RETURNING repayment_id
         """,
         (group_id, body.payer_id, body.payee_id, body.currency, body.amount, body.repayment_date,
-         body.notes, user["user_id"]),
+         body.notes, actor_id, transfer_id),
     ).fetchone()["repayment_id"]
     _write_allocations(conn, repayment_id, allocations)
-    write_audit(conn, actor_id=user["user_id"], entity_type="repayment", entity_id=repayment_id,
+    write_audit(conn, actor_id=actor_id, entity_type="repayment", entity_id=repayment_id,
                 action="create", group_id=group_id, summary=body.model_dump())
-    conn.execute("SET CONSTRAINTS ALL IMMEDIATE")  # run R7 now
-    return _detail(conn, repayment_id)
+    conn.execute("SET CONSTRAINTS ALL IMMEDIATE")  # run R7 now, so its error names this repayment
+    conn.execute("SET CONSTRAINTS ALL DEFERRED")   # back to normal for whatever the caller saves next
+    return repayment_id
+
+
+@router.post("/groups/{group_id}/repayments", response_model=RepaymentOut, status_code=201)
+def create_repayment(group_id: UUID, body: RepaymentIn, user: CurrentUser, conn: Conn):
+    return _detail(conn, insert_repayment(conn, group_id, body, user["user_id"]))
 
 
 @router.get("/repayments/{repayment_id}", response_model=RepaymentOut)

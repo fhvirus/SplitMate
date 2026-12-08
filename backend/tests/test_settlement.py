@@ -182,7 +182,7 @@ def test_suggestions_settle_everyone_on_random_balances():
 
 def test_database_accepts_generated_debts(client, db, make_user, make_group):
     users = [make_user(f"m{i}") for i in range(9)]
-    gid = make_group(users[0])
+    gid = make_group(users[0])["group_id"]
     for u in users[1:]:
         assert client.post(f"/api/groups/{gid}/members/me", headers=u["headers"]).status_code == 204
     real_id = {i + 1: u["user_id"] for i, u in enumerate(users)}  # random_expense uses ids 1..9

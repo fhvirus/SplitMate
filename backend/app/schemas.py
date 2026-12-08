@@ -127,7 +127,7 @@ class AuditOut(BaseModel):
 
 
 class RecordOut(BaseModel):
-    kind: Literal["expense", "repayment", "exchange"]
+    type: Literal["expense", "repayment", "exchange"]
     record_id: int
     group_id: UUID
     group_name: str
@@ -199,6 +199,18 @@ class BalanceOut(BaseModel):
     user_id: int
     currency: str
     balance: Decimal  # positive = the group owes this member
+
+
+class TotalOut(BaseModel):
+    user_id: int
+    amount_in_base: Decimal | None  # None: some currency has no stored rate yet
+
+
+class GroupBalancesOut(BaseModel):
+    base_currency: str
+    balances: list[BalanceOut]
+    totals: list[TotalOut]
+    rate_date: date | None  # oldest rate used; None if everything is in the base currency
 
 
 class SuggestionOut(BaseModel):

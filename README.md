@@ -80,13 +80,38 @@ The backend always reaches Postgres inside Docker, so `PG_PORT` only changes the
 
 New to the app? See the [user guide](docs/user-guide.md). Problems? See [Setup details](#7-setup-details).
 
+## Running tests
+
+Tests use their own database, `splitmate_test` (rebuilt from `db/*.sql` each run, emptied before each test), so your data is safe. MongoDB is not needed.
+
+```bash
+docker compose exec backend pytest      # with the dev stack running (Quick Start)
+# or outside Docker, with Postgres up (docker compose up -d postgres):
+cd backend && source .venv/bin/activate && pip install -r requirements-dev.txt && pytest
+```
+
+Reading the result, e.g. `184 passed, 5 xfailed`:
+
+| Symbol | Meaning | What to do |
+|---|---|---|
+| `.` passed | Works | Nothing |
+| `x` xfailed | **Spec test** for an endpoint nobody has built yet | Nothing, until you build that endpoint |
+| `F` failed | Something broke | Fix it before opening a pull request |
+| `XPASS(strict)` | You built the endpoint and its spec test now passes 🎉 | Delete the `@spec` line above that test |
+
+**Building an endpoint?** Its spec tests are in `backend/tests/test_spec_*.py`. The docstring at the top of each file is the **contract**: the URL, status codes and response shape the frontend will rely on. Make those tests pass, delete their `@spec` lines, and add a test or two of your own. Run a single file with `pytest tests/test_spec_expenses.py`.
+
+GitHub runs the same tests on every push and pull request (`.github/workflows/test.yml`). **Don't merge a pull request with a red ❌.**
+
 ---
 
 ## TODO
 
 **Deadlines:** code + report + video **12/14 (Mon) 23:59** · live demo **12/16 (Wed)** · peer feedback **12/30 (Wed) 08:00**. Every course requirement: [`docs/requirements.md`](docs/requirements.md).
 
-Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)`.
+**Who does what:** [docs/work-split.md](docs/work-split.md) (4 packages, milestones).
+
+To claim an item, open a GitHub issue for it and assign yourself (keeps names out of the repo).
 
 ### Decisions (team)
 - [ ] Keep `expenses.amount` (controlled redundancy) or drop it
@@ -112,6 +137,12 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 - [ ] Optimize the slowest query (compare ≥2 SQL versions)
 - [ ] Backup files: `pg_dump` + `mongodump` in `db/backup/`
 
+### Tests
+- [x] Test bench: `pytest` + throwaway DB + GitHub Actions (`backend/tests/`)
+- [x] Tests for built parts: auth, groups, DB rules, concurrent repayments, 16 SQL rule tests
+- [x] Spec tests (contracts) for every unbuilt endpoint, marked `@spec` (5 left: exchanges, transfer, operator)
+- [ ] Manual frontend checklist before the demo (`docs/demo-checklist.md`)
+
 ### NoSQL (MongoDB)
 - [ ] `activity_logs` collection design (page views, searches, actions)
 - [x] Backend middleware writes one log per API request (`backend/app/logging_mw.py`)
@@ -131,7 +162,8 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 - [ ] Exchanges (simplified mode; D4: later)
 - [x] Balances (per currency, D2) + debt list (`?status=open|unpaid|partial|settled`) + settlement suggestions (per currency, D3) (`routers/balances.py`, `tests/test_balances.py`)
 - [x] Balance view for D2: `v_member_balances` (unpaid debts + simplified-mode records)
-- [ ] Later (D3/D4): exchange endpoints; FX cross rates via EUR (`services/fx.py`); base-currency total on balances; suggestions + visualization in base currency
+- [x] Base-currency total per member on `GET /balances` (latest stored rate, direct or inverse pair; null if no rate)
+- [ ] Later (D3/D4): exchange endpoints; FX cross rates via EUR (`services/fx.py`); suggestions + visualization in base currency
 - [ ] Cross-group debt transfer
 - [x] My records across groups (`GET /me/records`, optional `group_id`)
 - [ ] Operator: currencies, rates, categories, suspend users, reports
@@ -214,13 +246,15 @@ SplitMate/
 │   ├── seed/                   # reference data (done), rates + generator (TODO)
 │   ├── tests/                  # consistency_test.sql (DB rules; run through pytest)
 │   └── backup/                 # pg_dump + mongodump for submission (TODO)
+├── .github/workflows/test.yml # runs tests on every push / pull request
 ├── backend/
 │   ├── Dockerfile              # dev image: deps only, source is mounted
 │   ├── requirements.txt
 │   ├── requirements-dev.txt    # + pytest, httpx, pytest-html (installed in the Docker image)
 │   ├── scripts/schema_diagram.py  # prints docs/schema-diagram.md from the live DB
 │   ├── tests/                  # pytest: DB rules (via consistency_test.sql), auth, groups, seed,
-│   │                           #   settlement, expenses, repayments, concurrency
+│   │                           #   settlement, expenses, repayments, concurrency;
+│   │                           #   test_spec_*.py = contracts for unbuilt endpoints
 │   └── app/
 │       ├── main.py             # app, routers, DB-error → HTTP mapping, /api/health
 │       ├── config.py           # settings from .env

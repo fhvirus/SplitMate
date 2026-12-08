@@ -230,7 +230,10 @@ BEGIN
               USING ERRCODE = 'check_violation';
     END IF;
 
-    IF group_mode(r.group_id) <> 'original' THEN
+    -- Only NEW allocations need an original-mode group. Re-checks of existing
+    -- ones (UPDATE, e.g. restoring a repayment after the group switched to
+    -- simplified) must still pass, or old history could never be restored.
+    IF TG_OP = 'INSERT' AND group_mode(r.group_id) <> 'original' THEN
         RAISE EXCEPTION 'allocations are only used in original-mode groups'
               USING ERRCODE = 'check_violation';
     END IF;

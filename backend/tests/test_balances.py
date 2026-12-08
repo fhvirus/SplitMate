@@ -18,13 +18,27 @@ def get(client, t, what, **params):
 
 def balances(client, t):
     names = {t[k]["user_id"]: k for k in "abc"}
-    return {(names[b["user_id"]], b["currency"]): b["balance"] for b in get(client, t, "balances")}
+    return {(names[b["user_id"]], b["currency"]): b["balance"] for b in get(client, t, "balances")["balances"]}
 
 
 def suggestions(client, t):
     names = {t[k]["user_id"]: k for k in "abc"}
     return [(names[s["payer_id"]], names[s["payee_id"]], s["currency"], s["amount"], s["debt_ids"])
             for s in get(client, t, "suggestions")]
+
+
+def test_totals_in_base_currency(client, trio, db):
+    t = trio(mode="simplified")                                      # base currency TWD
+    expense(client, t, 30, splitters="ab")                           # bob owes alice 15 TWD
+    expense(client, t, 10, splitters="ab", currency="USD")          # and 5 USD
+    totals = lambda: {u["user_id"]: u["amount_in_base"] for u in get(client, t, "balances")["totals"]}  # noqa: E731
+    assert get(client, t, "balances")["base_currency"] == "TWD"
+    assert totals()[t["a"]["user_id"]] is None                       # no USD rate stored yet
+    db.execute("INSERT INTO exchange_rates (base_code, quote_code, rate_date, rate) VALUES "
+               "('TWD', 'USD', '2026-11-30', 0.03125), ('TWD', 'USD', '2026-11-01', 0.05)")  # only the inverse pair
+    body = get(client, t, "balances")
+    assert totals() == {t["a"]["user_id"]: "175.00", t["b"]["user_id"]: "-175.00"}  # 15 + 5 * 32, latest rate
+    assert body["rate_date"] == "2026-11-30"
 
 
 def test_original_mode(client, trio):
@@ -77,7 +91,7 @@ def test_after_switch_old_debts_and_new_records_add_up(client, db, trio):
 
 def test_settled_group_is_empty_and_bad_status_is_422(client, trio):
     t = trio()
-    assert get(client, t, "balances") == [] and get(client, t, "suggestions") == []
+    assert get(client, t, "balances")["balances"] == [] and get(client, t, "suggestions") == []
     r = client.get(f"/api/groups/{t['group']}/debts", headers=t["a"]["headers"], params={"status": "paid"})
     assert r.status_code == 422
 
@@ -91,7 +105,7 @@ def test_non_member_gets_404(client, make_user, trio):
 
 def test_my_records_across_groups(client, trio, make_group):
     t = trio()
-    other = make_group(t["b"], group_name="Trip")                       # bob's second group, alice not in it
+    other = make_group(t["b"], group_name="Flat")["group_id"]                       # bob's second group, alice not in it
     e1 = expense(client, t, 300)                                       # bob owes 100: my_net -100
     expense(client, t, 50, payer="a", splitters="ac")                  # bob not in it
     e3 = client.post(f"/api/groups/{other}/expenses", headers=t["b"]["headers"], json={
@@ -104,12 +118,12 @@ def test_my_records_across_groups(client, trio, make_group):
         "repayment_date": "2026-12-03", "allocations": [{"debt_id": d, "paid_amount": "40", "applied_amount": "40"}]}).json()
 
     rows = client.get("/api/me/records", headers=t["b"]["headers"]).json()
-    assert [(r["kind"], r["record_id"], r["group_name"], r["my_net"]) for r in rows] == [
-        ("expense", e3["expense_id"], "Trip", "0.00"),
-        ("repayment", rep["repayment_id"], "G", "40.00"),
-        ("expense", e1["expense_id"], "G", "-100.00")]
+    assert [(r["type"], r["record_id"], r["group_name"], r["my_net"]) for r in rows] == [
+        ("expense", e3["expense_id"], "Flat", "0.00"),
+        ("repayment", rep["repayment_id"], "Trip", "40.00"),
+        ("expense", e1["expense_id"], "Trip", "-100.00")]
     only = client.get("/api/me/records", headers=t["b"]["headers"], params={"group_id": other}).json()
     assert [r["record_id"] for r in only] == [e3["expense_id"]]
     alice = client.get("/api/me/records", headers=t["a"]["headers"]).json()
-    assert ("repayment", "-40.00") in [(r["kind"], r["my_net"]) for r in alice]   # alice was paid back
+    assert ("repayment", "-40.00") in [(r["type"], r["my_net"]) for r in alice]   # alice was paid back
     assert client.get("/api/me/records", headers=t["a"]["headers"], params={"group_id": other}).status_code == 404

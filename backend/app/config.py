@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     mongo_db: str = "splitmate"
     jwt_secret: str = "dev-only-secret-change-me"
     jwt_expire_minutes: int = 720
+    activity_log_enabled: bool = True  # tests turn this off
+    bcrypt_rounds: int = 12            # tests use 4 (fast, insecure)
 
     # Demo data for testing (see seed.py). Off unless SEED_DEMO=true;
     # docker-compose.yml turns it on by default for the dev stack.

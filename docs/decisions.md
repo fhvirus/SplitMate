@@ -60,12 +60,13 @@ conversion between currencies.
 
 ## D4. Scope of the current backend round
 
-**In this round:** expenses, repayments, balances (per currency), debt list, and suggestions (per currency).
+**In this round:** expenses, repayments, balances (per currency, plus a total per member in the base
+currency from the latest stored rate, proposal 1.2.3), debt list, and suggestions (per currency).
 
 **Planned but not in this round:**
 - exchange endpoints (`routers/exchanges.py`)
-- FX cross rates via EUR in `services/fx.py`, plus loading real rates
-- the base-currency total on the balances page (proposal 1.2.3)
+- FX cross rates via EUR in `services/fx.py`, plus loading real rates (until then a total is null
+  when no direct or inverse rate is stored)
 
 ## D5. Rules kept as implemented (were 待討論 in the proposal)
 

@@ -224,3 +224,28 @@ def test_notes_edit_after_payer_left(client, trio):
     r = client.put(f"/api/repayments/{rep['repayment_id']}", headers=t["a"]["headers"],
                    json={**repayment(t, "b", "a", 100, [(d, 100, 100)], notes="cash"), "version": 1})
     assert r.status_code == 200, r.text
+
+
+def test_insert_repayment_leaves_later_saves_deferred(trio):
+    """insert_repayment is reused inside bigger transactions (debt transfers):
+    after it, an expense must still be insertable row by row (R1 checked at COMMIT)."""
+    import psycopg
+    from psycopg.rows import dict_row
+
+    from app.routers.repayments import insert_repayment
+    from app.schemas import RepaymentIn
+
+    from .conftest import TEST_URL
+
+    t = trio(mode="simplified")
+    a, b = t["a"]["user_id"], t["b"]["user_id"]
+    with psycopg.connect(TEST_URL, row_factory=dict_row) as conn:
+        insert_repayment(conn, t["group"], RepaymentIn(payer_id=b, payee_id=a, currency="TWD", amount="10",
+                                                      repayment_date="2026-12-02"), b)
+        e = conn.execute(  # header first, payers/splits after: fails here if R1 stayed IMMEDIATE
+            "INSERT INTO expenses (group_id, title, expense_date, currency, amount, split_method, created_by)"
+            " VALUES (%s, 'x', CURRENT_DATE, 'TWD', 10, 'exact', %s) RETURNING expense_id", (t["group"], b)
+        ).fetchone()["expense_id"]
+        conn.execute("INSERT INTO expense_payers VALUES (%s, %s, 10)", (e, b))
+        conn.execute("INSERT INTO expense_splits (expense_id, user_id, owed_amount) VALUES (%s, %s, 10)", (e, a))
+        conn.commit()

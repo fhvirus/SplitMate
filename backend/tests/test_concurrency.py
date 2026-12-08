@@ -17,7 +17,7 @@ from .conftest import TEST_URL
 def debt(client, db, make_user, make_group):
     """An original-mode group where bob owes alice 50 (expense 100 split equally)."""
     alice, bob = make_user("alice"), make_user("bob")
-    gid = make_group(alice)
+    gid = make_group(alice)["group_id"]
     client.post(f"/api/groups/{gid}/members/me", headers=bob["headers"])
     a, b = alice["user_id"], bob["user_id"]
     with db.transaction():

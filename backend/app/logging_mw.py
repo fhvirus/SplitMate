@@ -17,6 +17,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 
 from .auth import decode_token
+from .config import settings
 from .db import mongo_db
 
 log = logging.getLogger("splitmate.activity")
@@ -37,7 +38,11 @@ class ActivityLogMiddleware(BaseHTTPMiddleware):
         start = time.perf_counter()
         response = await call_next(request)
 
-        if request.url.path.startswith("/api/") and time.monotonic() >= _paused_until:
+        if (
+            settings.activity_log_enabled
+            and request.url.path.startswith("/api/")
+            and time.monotonic() >= _paused_until
+        ):
             auth = request.headers.get("authorization", "")
             payload = decode_token(auth[7:]) if auth.lower().startswith("bearer ") else None
             route = request.scope.get("route")

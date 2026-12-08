@@ -8,7 +8,7 @@ def audit_actions(db, group_id):
 
 def test_create_group_makes_creator_a_member_and_logs_it(client, db, make_user, make_group):
     u = make_user()
-    gid = make_group(u, base_currency="JPY", settlement_mode="simplified")
+    gid = make_group(u, base_currency="JPY", settlement_mode="simplified")["group_id"]
     g = client.get(f"/api/groups/{gid}", headers=u["headers"]).json()
     assert (g["member_count"], g["base_currency"], g["settlement_mode"]) == (1, "JPY", "simplified")
     assert audit_actions(db, gid) == ["create"]
@@ -22,14 +22,14 @@ def test_create_group_unknown_currency(client, make_user):
 
 def test_non_member_cannot_see_group(client, make_user, make_group):
     owner, other = make_user(), make_user()
-    gid = make_group(owner)
+    gid = make_group(owner)["group_id"]
     assert client.get(f"/api/groups/{gid}", headers=other["headers"]).status_code == 404
     assert client.get(f"/api/groups/{gid}/members", headers=other["headers"]).status_code == 404
 
 
 def test_join_by_id_without_approval(client, db, make_user, make_group):
     owner, joiner = make_user(), make_user()
-    gid = make_group(owner)
+    gid = make_group(owner)["group_id"]
     assert client.post(f"/api/groups/{gid}/members/me", headers=joiner["headers"]).status_code == 204
     assert client.get(f"/api/groups/{gid}", headers=joiner["headers"]).json()["member_count"] == 2
     assert gid in [g["group_id"] for g in client.get("/api/groups", headers=joiner["headers"]).json()]
@@ -38,7 +38,7 @@ def test_join_by_id_without_approval(client, db, make_user, make_group):
 
 def test_join_twice_changes_nothing(client, db, make_user, make_group):
     owner = make_user()
-    gid = make_group(owner)
+    gid = make_group(owner)["group_id"]
     assert client.post(f"/api/groups/{gid}/members/me", headers=owner["headers"]).status_code == 204
     assert audit_actions(db, gid) == ["create"]
 
@@ -51,7 +51,7 @@ def test_join_unknown_group(client, make_user):
 
 def test_leave_keeps_membership_row_and_history(client, db, make_user, make_group):
     owner, member = make_user(), make_user()
-    gid = make_group(owner)
+    gid = make_group(owner)["group_id"]
     client.post(f"/api/groups/{gid}/members/me", headers=member["headers"])
     assert client.delete(f"/api/groups/{gid}/members/me", headers=member["headers"]).status_code == 204
 
@@ -65,13 +65,13 @@ def test_leave_keeps_membership_row_and_history(client, db, make_user, make_grou
 
 def test_leave_when_not_a_member(client, make_user, make_group):
     owner, other = make_user(), make_user()
-    gid = make_group(owner)
+    gid = make_group(owner)["group_id"]
     assert client.delete(f"/api/groups/{gid}/members/me", headers=other["headers"]).status_code == 404
 
 
 def test_rejoin_after_leaving(client, db, make_user, make_group):
     owner, member = make_user(), make_user()
-    gid = make_group(owner)
+    gid = make_group(owner)["group_id"]
     client.post(f"/api/groups/{gid}/members/me", headers=member["headers"])
     client.delete(f"/api/groups/{gid}/members/me", headers=member["headers"])
     assert client.post(f"/api/groups/{gid}/members/me", headers=member["headers"]).status_code == 204
@@ -134,7 +134,7 @@ def test_switch_to_simplified_once(client, db, trio):
     assert client.patch(url, headers=t["a"]["headers"]).json()["mode_switched_at"] == r.json()["mode_switched_at"]
     assert audit_actions(db, t["group"]).count("switch") == 1
     assert _expense(client, t, 90)["debts"] == []
-    bal = client.get(f"/api/groups/{t['group']}/balances", headers=t["a"]["headers"]).json()
+    bal = client.get(f"/api/groups/{t['group']}/balances", headers=t["a"]["headers"]).json()["balances"]
     assert {(b["user_id"], b["balance"]) for b in bal} == {
         (t["a"]["user_id"], "160.00"), (t["b"]["user_id"], "-130.00"), (t["c"]["user_id"], "-30.00")}
 
@@ -151,3 +151,35 @@ def test_history_newest_first_with_names(client, trio, make_user):
     assert len(client.get(f"/api/groups/{t['group']}/history?limit=2&offset=1", headers=t["a"]["headers"]).json()) == 2
     assert client.get(f"/api/groups/{t['group']}/history", headers=make_user()["headers"]).status_code == 404
     assert client.patch(f"/api/groups/{t['group']}/settlement-mode", headers=make_user()["headers"]).status_code == 404
+
+
+def test_health(client):
+    assert client.get("/api/health").json()["postgres"] == "ok"
+
+
+def test_reference_data(client):
+    codes = [c["code"] for c in client.get("/api/currencies").json()]
+    assert {"TWD", "USD", "JPY"} <= set(codes)
+    assert len(client.get("/api/categories").json()) > 0
+
+
+def test_list_shows_only_my_groups(client, register, make_group):
+    alice, bob = register("alice"), register("bob")
+    make_group(alice, group_name="Alice's")
+    make_group(bob, group_name="Bob's")
+    names = [g["group_name"] for g in client.get("/api/groups", headers=alice.headers).json()]
+    assert names == ["Alice's"]
+
+
+def test_members_list(client, register, make_group, add_member):
+    alice, bob = register("alice"), register("bob")
+    g = make_group(alice)
+    add_member(g, bob)
+    members = client.get(f"/api/groups/{g['group_id']}/members", headers=bob.headers).json()
+    assert {m["user_name"] for m in members} == {"alice", "bob"}
+    assert client.get(f"/api/groups/{g['group_id']}", headers=alice.headers).json()["member_count"] == 2
+
+
+def test_bad_group_id_is_422(client, register):
+    alice = register("alice")
+    assert client.get("/api/groups/not-a-uuid", headers=alice.headers).status_code == 422

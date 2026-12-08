@@ -10,25 +10,31 @@ Run:  docker compose exec backend pytest
 import os
 import re
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 
 import psycopg
 import pytest
 from psycopg import sql
-from psycopg.conninfo import make_conninfo
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
 
 DB_DIR = Path(__file__).resolve().parents[2] / "db"  # /db in Docker, <repo>/db locally
 INIT_FILES = ["schema.sql", "constraints.sql", "indexes.sql", "seed/reference_data.sql"]
 CONSISTENCY_FILE = DB_DIR / "tests" / "consistency_test.sql"
-TEST_DB = "splitmate_test"
+REFERENCE_TABLES = {"currencies", "categories"}  # kept between tests; every other table is emptied
 
 # Must happen before anything imports app.config: the app reads these at import.
-ADMIN_URL = os.environ.get("DATABASE_URL", "postgresql://splitmate:splitmate@localhost:5432/splitmate")
-TEST_URL = make_conninfo(ADMIN_URL, dbname=TEST_DB)
+# TEST_DATABASE_URL (CI) names the test DB directly; otherwise it sits next to DATABASE_URL's.
+TEST_URL = os.environ.get("TEST_DATABASE_URL") or make_conninfo(
+    os.environ.get("DATABASE_URL", "postgresql://splitmate:splitmate@localhost:5432/splitmate"),
+    dbname="splitmate_test")
+TEST_DB = conninfo_to_dict(TEST_URL)["dbname"]
+ADMIN_URL = make_conninfo(TEST_URL, dbname="postgres")  # to drop/create the test DB
 os.environ["DATABASE_URL"] = TEST_URL
-os.environ["SEED_DEMO"] = "false"          # tests call the seed explicitly
-os.environ["MONGO_DB"] = "splitmate_test"  # activity logs from tests go here
+os.environ["SEED_DEMO"] = "false"             # tests call the seed explicitly
+os.environ["ACTIVITY_LOG_ENABLED"] = "false"  # no MongoDB needed
+os.environ["BCRYPT_ROUNDS"] = "4"             # fast hashing, tests only
 
 
 def consistency_cases() -> list[str]:
@@ -42,7 +48,12 @@ CONSISTENCY_RESULTS: list[str] = []  # one NOTICE per case: "PASS  ..." / "FAIL 
 
 @pytest.fixture(scope="session", autouse=True)
 def test_database():
-    with psycopg.connect(ADMIN_URL, autocommit=True) as admin:
+    try:
+        admin = psycopg.connect(ADMIN_URL, autocommit=True)
+    except psycopg.OperationalError as exc:
+        pytest.exit(f"Can't reach Postgres for tests ({exc}).\n"
+                    "Start it with:  docker compose up -d postgres   (or set TEST_DATABASE_URL)", returncode=2)
+    with admin:
         admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(TEST_DB)))
         admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(TEST_DB)))
     with psycopg.connect(TEST_URL, autocommit=True) as conn:
@@ -59,10 +70,33 @@ def test_database():
 def client(test_database):
     from fastapi.testclient import TestClient
 
+    from app.auth import Conn, CurrentUser
     from app.main import app
+
+    @app.post("/api/_test/unbalanced-expense/{group_id}", status_code=201, include_in_schema=False)
+    def _unbalanced_expense(group_id: str, user: CurrentUser, conn: Conn):
+        """Test-only route: breaks a deferred rule (R1) so tests can see COMMIT failures become 422."""
+        e = conn.execute(
+            "INSERT INTO expenses (group_id, title, expense_date, currency, amount, split_method, created_by)"
+            " VALUES (%s, 'bad', CURRENT_DATE, 'TWD', 1000, 'exact', %s) RETURNING expense_id",
+            (group_id, user["user_id"]),
+        ).fetchone()
+        conn.execute("INSERT INTO expense_payers VALUES (%s, %s, 700)", (e["expense_id"], user["user_id"]))
+        conn.execute("INSERT INTO expense_splits (expense_id, user_id, owed_amount) VALUES (%s, %s, 1000)",
+                     (e["expense_id"], user["user_id"]))
+        return e
 
     with TestClient(app) as c:  # runs startup/shutdown (opens the DB pool)
         yield c
+
+
+@pytest.fixture(autouse=True)
+def clean_tables(test_database):
+    """Every test starts from an empty database (reference data kept)."""
+    with psycopg.connect(TEST_URL, autocommit=True) as conn:
+        tables = [r[0] for r in conn.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+                  if r[0] not in REFERENCE_TABLES]
+        conn.execute(f"TRUNCATE {', '.join(tables)} RESTART IDENTITY CASCADE")
 
 
 @pytest.fixture
@@ -88,14 +122,51 @@ def make_user(client):
     return _make
 
 
+@dataclass
+class User:
+    id: int
+    email: str
+    headers: dict
+
+
+@pytest.fixture
+def register(client, db):
+    """register("alice", role=...) -> User(.id, .email, .headers); password "password123"."""
+
+    def _register(name: str, role: str = "user") -> User:
+        email = f"{name}@test.com"
+        r = client.post("/api/auth/register", json={"user_name": name, "email": email, "password": "password123"})
+        assert r.status_code == 201, r.text
+        body = r.json()
+        if role != "user":
+            db.execute("UPDATE users SET role = %s WHERE user_id = %s", (role, body["user"]["user_id"]))
+        return User(body["user"]["user_id"], email, {"Authorization": f"Bearer {body['access_token']}"})
+
+    return _register
+
+
 @pytest.fixture
 def make_group(client):
-    def _make(owner: dict, **fields) -> str:
-        r = client.post("/api/groups", headers=owner["headers"], json={"group_name": "G", **fields})
+    """make_group(owner, **fields) -> the group dict. owner: a User or a make_user() dict."""
+
+    def _make(owner, **fields) -> dict:
+        headers = owner.headers if isinstance(owner, User) else owner["headers"]
+        body = {"group_name": "Trip", "base_currency": "TWD", "settlement_mode": "original", **fields}
+        r = client.post("/api/groups", headers=headers, json=body)
         assert r.status_code == 201, r.text
-        return r.json()["group_id"]
+        return r.json()
 
     return _make
+
+
+@pytest.fixture
+def add_member(db):
+    """add_member(group, user): straight into the DB, so tests don't depend on the join endpoint."""
+
+    def _add(group: dict, user: User) -> None:
+        db.execute("INSERT INTO group_members (group_id, user_id) VALUES (%s, %s)", (group["group_id"], user.id))
+
+    return _add
 
 
 @pytest.fixture
@@ -104,7 +175,7 @@ def trio(client, make_user, make_group):
 
     def _make(mode="original"):
         a, b, c = make_user("alice"), make_user("bob"), make_user("carol")
-        gid = make_group(a, settlement_mode=mode)
+        gid = make_group(a, settlement_mode=mode)["group_id"]
         for u in (b, c):
             assert client.post(f"/api/groups/{gid}/members/me", headers=u["headers"]).status_code == 204
         return {"group": gid, "a": a, "b": b, "c": c}

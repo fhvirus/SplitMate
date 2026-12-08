@@ -1,9 +1,11 @@
 """Balances, debts and settlement suggestions (群組結算與查詢).
 
 Balances follow decision D2 (view v_member_balances); suggestions are per
-currency (decision D3). A total in the base currency comes later (D4).
+currency (decision D3). Totals in the group's base currency use the latest
+stored rate (services/fx.py).
 """
 
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
@@ -11,8 +13,9 @@ from fastapi import APIRouter, Query
 
 from ..auth import Conn, CurrentUser
 from ..deps import require_member
-from ..schemas import BalanceOut, GroupDebtOut, RecordOut, SuggestionOut
-from ..services.settlement import suggest_repayments
+from ..schemas import GroupBalancesOut, GroupDebtOut, RecordOut, SuggestionOut
+from ..services.fx import latest_rate
+from ..services.settlement import quantum, suggest_repayments
 
 router = APIRouter(tags=["balances"])
 
@@ -28,11 +31,26 @@ def _balances(conn, group_id: UUID) -> list[dict]:
     ).fetchall()
 
 
-@router.get("/groups/{group_id}/balances", response_model=list[BalanceOut])
+@router.get("/groups/{group_id}/balances", response_model=GroupBalancesOut)
 def group_balances(group_id: UUID, user: CurrentUser, conn: Conn):
-    """Each member's balance per currency; members at 0 are left out."""
-    require_member(conn, group_id, user["user_id"])
-    return _balances(conn, group_id)
+    """Each member's balance per currency (members at 0 left out), plus one
+    total per member in the base currency. A total is null when a currency
+    has no stored rate; rate_date is the oldest rate used."""
+    base = require_member(conn, group_id, user["user_id"])["base_currency"]
+    rows = _balances(conn, group_id)
+    rates = {c: latest_rate(conn, c, base) for c in {r["currency"] for r in rows}}
+    totals: dict[int, Decimal | None] = {}
+    for r in rows:
+        rate, total = rates[r["currency"]], totals.get(r["user_id"], Decimal(0))
+        totals[r["user_id"]] = None if rate is None or total is None else total + r["balance"] * rate["rate"]
+    q = quantum(conn.execute("SELECT minor_unit FROM currencies WHERE code = %s", (base,)).fetchone()["minor_unit"])
+    # Rounded per member, so converted totals may miss 0 by a cent or two.
+    return {
+        "base_currency": base,
+        "balances": rows,
+        "totals": [{"user_id": u, "amount_in_base": t if t is None else t.quantize(q)} for u, t in totals.items()],
+        "rate_date": min((r["rate_date"] for c, r in rates.items() if r and c != base), default=None),
+    }
 
 
 @router.get("/groups/{group_id}/debts", response_model=list[GroupDebtOut])
@@ -102,7 +120,7 @@ def my_records(
             WHERE m.user_id = %(u)s AND m.left_at IS NULL AND (%(g)s::uuid IS NULL OR m.group_id = %(g)s)
         )
         SELECT * FROM (
-            SELECT 'expense' AS kind, e.expense_id AS record_id, e.group_id, mg.group_name,
+            SELECT 'expense' AS type, e.expense_id AS record_id, e.group_id, mg.group_name,
                    e.expense_date AS record_date, e.title, e.currency, e.amount, e.is_deleted,
                    COALESCE((SELECT paid_amount FROM expense_payers p WHERE p.expense_id = e.expense_id AND p.user_id = %(u)s), 0)
                  - COALESCE((SELECT owed_amount FROM expense_splits s WHERE s.expense_id = e.expense_id AND s.user_id = %(u)s), 0)
@@ -123,7 +141,7 @@ def my_records(
             WHERE %(u)s IN (x.user_a_id, x.user_b_id)
         ) rec
         WHERE %(d)s OR NOT rec.is_deleted
-        ORDER BY record_date DESC, kind, record_id DESC
+        ORDER BY record_date DESC, type, record_id DESC
         LIMIT %(limit)s OFFSET %(offset)s
         """,
         {"u": user["user_id"], "g": group_id, "d": include_deleted, "limit": limit, "offset": offset},
