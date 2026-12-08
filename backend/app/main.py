@@ -52,6 +52,13 @@ async def split_error(_: Request, exc: SplitError):
     return JSONResponse(status_code=422, content={"detail": str(exc)})
 
 
+# Two transactions waited on each other's locks; Postgres cancelled one.
+# Nothing was saved, and trying again works.
+@app.exception_handler(pg.DeadlockDetected)
+async def deadlock(_: Request, exc: pg.DeadlockDetected):
+    return JSONResponse(status_code=409, content={"detail": "Someone else was changing the same records. Try again."})
+
+
 @app.exception_handler(pg.UniqueViolation)
 async def unique_violation(_: Request, exc: pg.UniqueViolation):
     return JSONResponse(status_code=409, content={"detail": "Already exists: " + (exc.diag.constraint_name or "")})

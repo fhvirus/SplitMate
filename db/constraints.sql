@@ -198,12 +198,21 @@ DECLARE
 BEGIN
     SELECT * INTO r FROM repayments WHERE repayment_id = NEW.repayment_id;
 
-    -- Lock the debt row: two concurrent repayments on the same debt now run
-    -- one after the other, so the sum below can't be stale (no over-payment).
+    -- Locks, always expense first, then debt (the same order as an expense
+    -- edit, which locks the expense and then replaces its debts; the
+    -- opposite order could deadlock):
+    --  * FOR SHARE on the expense: a concurrent edit/soft-delete of it waits
+    --    for us (then sees this allocation), or we wait for it (then we see
+    --    is_deleted, or that the debt is gone).
+    --  * FOR UPDATE on the debt: two concurrent repayments of the same debt
+    --    run one after the other, so the sum below can't be stale (no over-payment).
+    SELECT group_id, is_deleted INTO d_group, d_gone FROM expenses
+    WHERE expense_id = (SELECT expense_id FROM debt_items WHERE debt_id = NEW.debt_id) FOR SHARE;
     SELECT * INTO d FROM debt_items WHERE debt_id = NEW.debt_id FOR UPDATE;
-    -- FOR SHARE on the expense: a concurrent soft-delete of it waits for us
-    -- (then R8 sees this allocation), or we wait for it (then we see is_deleted).
-    SELECT group_id, is_deleted INTO d_group, d_gone FROM expenses WHERE expense_id = d.expense_id FOR SHARE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'debt % does not exist (its expense may have been edited)', NEW.debt_id
+              USING ERRCODE = 'check_violation';
+    END IF;
 
     IF group_mode(r.group_id) <> 'original' THEN
         RAISE EXCEPTION 'allocations are only used in original-mode groups'

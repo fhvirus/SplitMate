@@ -12,7 +12,7 @@ Even where the code builds SQL in Python, write the full statement here.
 |---|---|---|---|
 | 1 | Create a group | `POST /api/groups` | Done |
 | 2 | Add an expense (original mode, with debts) | `POST /api/groups/{id}/expenses` | Done |
-| 3 | Repay debts (with allocations) | `POST /api/groups/{id}/repayments` | TODO |
+| 3 | Repay debts (with allocations) | `POST /api/groups/{id}/repayments` | Done |
 | 4 | View balances in base currency | `GET /api/groups/{id}/balances` | TODO |
 | 5 | Move a debt to another group | `POST /api/transfers` | TODO |
 
@@ -54,6 +54,31 @@ COMMIT;
 
 Result: the expense, its payers, splits and debts exist together, or (if any rule fails) none of them do.
 Editing uses `SELECT … FOR UPDATE` on the expense and `UPDATE expenses … WHERE expense_id = $e AND version = $v` (0 rows → 409).
+
+### 3. Repay debts (original mode, with allocations)
+
+```sql
+BEGIN;
+SELECT g.* FROM groups g JOIN group_members m ON m.group_id = g.group_id
+WHERE g.group_id = $group AND m.user_id = $me AND m.left_at IS NULL;
+-- the debts being paid: right group, right people, their currency and what is left
+SELECT v.debt_id, v.creditor_id, v.debtor_id, v.currency, v.remaining, c.minor_unit
+FROM v_debt_status v JOIN currencies c ON c.code = v.currency
+WHERE v.group_id = $group AND v.debt_id = ANY($debt_ids);
+
+INSERT INTO repayments (group_id, payer_id, payee_id, currency, amount, repayment_date, notes, created_by)
+VALUES ($group, $payer, $payee, $currency, $amount, $date, $notes, $me) RETURNING repayment_id;
+-- one row per debt, in debt_id order. Trigger R6 locks the expense (FOR SHARE) and the
+-- debt (FOR UPDATE), then checks people, group and Σ applied ≤ debt amount.
+INSERT INTO repayment_allocations (repayment_id, debt_id, paid_amount, applied_amount)
+VALUES ($r, $debt, $paid, $applied);
+INSERT INTO audit_logs (group_id, actor_id, entity_type, entity_id, action, summary)
+VALUES ($group, $me, 'repayment', $r, 'create', $summary);
+SET CONSTRAINTS ALL IMMEDIATE;   -- R7: the allocations add up to the repayment
+COMMIT;
+```
+
+Result: the debts' status in `v_debt_status` changes to partial or settled. If another client pays the same debt at the same moment, it waits for this transaction and is then rejected.
 
 ## Analysis queries
 

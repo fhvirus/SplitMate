@@ -3,20 +3,6 @@
 import pytest
 
 
-@pytest.fixture
-def trio(client, make_user, make_group):
-    """alice (owner), bob and carol in one group. trio(mode=...) for another mode."""
-
-    def _make(mode="original"):
-        a, b, c = make_user("alice"), make_user("bob"), make_user("carol")
-        gid = make_group(a, settlement_mode=mode)
-        for u in (b, c):
-            assert client.post(f"/api/groups/{gid}/members/me", headers=u["headers"]).status_code == 204
-        return {"group": gid, "a": a, "b": b, "c": c}
-
-    return _make
-
-
 def body(t, amount="300", method="equal", payers=None, splits=None, **extra):
     """An expense paid by alice and shared equally by all three, unless overridden."""
     a, b, c = t["a"]["user_id"], t["b"]["user_id"], t["c"]["user_id"]

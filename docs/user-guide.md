@@ -58,9 +58,10 @@ Click a group to open it. The page shows its members and its **Group ID**.
 
 **Leave a group:** on the group's page, click **Leave group**. Your past records and balances stay in the group, but you can't be added to new ones. You can re-join later with the Group ID.
 
-## 4. Expenses, repayments, balances *(not yet)*
+## 4. Expenses, repayments, balances *(API only for now)*
 
-The group page has placeholders for these sections. They are being built now:
+The group page has placeholders for these sections. Expenses and repayments already work in the API
+(see [Try the API in the browser](#try-the-api-in-the-browser)); the web pages are being built:
 
 | Section | What it will do |
 |---|---|
@@ -69,6 +70,27 @@ The group page has placeholders for these sections. They are being built now:
 | Balances | Show what each member is owed or owes, per currency |
 | Suggested repayments | Show who should pay whom to settle up |
 | History | Show who changed what, and when |
+
+### Try the API in the browser
+
+The API page at **http://localhost:5173/docs** lets you call every endpoint, but you must give it a login token first:
+
+1. Open **`POST /api/auth/login`** → **Try it out**, body `{"email": "demo@splitmate.test", "password": "demo1234"}` → **Execute**.
+   Copy the `access_token` value from the response (without the quotes).
+2. Click **Authorize** (padlock, top right), paste the token into **Value** (without the word `Bearer`) → **Authorize** → **Close**.
+3. Now every **Try it out** is sent as that user. For example: `GET /api/groups` (the Demo group's id),
+   `GET /api/groups/{group_id}/members` (user ids), then `POST /api/groups/{group_id}/expenses`:
+   ```json
+   {"title": "Dinner", "expense_date": "2026-12-08", "currency": "TWD", "amount": "900",
+    "split_method": "equal",
+    "payers": [{"user_id": 1, "paid_amount": "900"}],
+    "splits": [{"user_id": 1}, {"user_id": 2}, {"user_id": 3}]}
+   ```
+   (use the user ids from the members list).
+
+- **Another user:** Authorize → **Logout**, then log in as e.g. `alice@splitmate.test` / `demo1234` and paste her token.
+- The token lasts 12 hours, but reloading the page forgets it: paste it again.
+- **"Not logged in" / "Account not active" after resetting the database:** your token points to a user that no longer exists. Log in again.
 
 ## 5. Operator account (業務經營者)
 

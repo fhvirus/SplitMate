@@ -18,8 +18,9 @@ Tests run against a **fresh database `splitmate_test`** built from `db/*.sql` on
 | `backend/tests/test_auth.py` | Accounts, login, roles |
 | `backend/tests/test_groups.py` | Groups, membership, change history |
 | `backend/tests/test_seed.py` | Demo data |
+| `backend/tests/test_expenses.py`, `test_repayments.py` | Expense and repayment endpoints |
 | `backend/tests/test_settlement.py` | Split and debt calculation (pure functions + 500 random cases + DB R1/R2 check) |
-| `backend/tests/test_concurrency.py` | Races between two real DB connections (delete vs. repay) |
+| `backend/tests/test_concurrency.py` | Races between two real DB connections (delete vs. repay, two repayments of one debt) |
 
 **Status** column: ✅ enforced and tested · 🟡 enforced and documented, but no test yet · ⏳ planned (endpoint not built yet).
 "DB" means PostgreSQL itself refuses the bad write, whatever the backend does. The rule numbers R1–R10 match the proposal's table 帳務一致性規則.
@@ -90,9 +91,13 @@ Tests run against a **fresh database `splitmate_test`** built from `db/*.sql` on
 | **R6** Payer = the debt's debtor, payee = its creditor | DB trigger `allocation_checks` | SQL `R6 carol pays toward bob's debt` | ✅ |
 | **R6** The repayment and the debt are in the same group | DB trigger `allocation_checks` | SQL `R6 repayment in Club settles a debt from Trip` | ✅ |
 | **R6** A debt whose expense is deleted can't be repaid | DB trigger `allocation_checks` | SQL `R6 repay a debt whose expense is deleted` | ✅ |
-| **R6** Σ settled ≤ debt amount, safe under concurrent repayments (`SELECT … FOR UPDATE` on the debt) | DB trigger `allocation_checks` | SQL `R6 bob repays 60 more (would total 120 > 100)`; concurrency test ⏳ (step 3) | ✅ / ⏳ |
+| **R6** Σ settled ≤ debt amount, safe under concurrent repayments (`SELECT … FOR UPDATE` on the debt) | DB trigger `allocation_checks` | SQL `R6 bob repays 60 more (would total 120 > 100)`; `test_two_repayments_of_the_same_debt_at_once`; API `test_create_rejects[over_pay…]` | ✅ |
 | Cross-currency repayment: paid (repayment currency) and applied (debt currency) are stored; rate = applied / paid | DB columns `paid_amount`, `applied_amount` | SQL `R6 cross-currency: carol pays 3 USD for 100 TWD debt` | ✅ |
-| Same currency → paid = applied (M6) | Backend repayment endpoint | — | ⏳ |
+| Same currency → paid = applied (M6) | Backend `routers/repayments._check` (422) | `test_create_rejects[same_currency_rate…]` | ✅ |
+| A repayment's allocations: at least one in original mode, none in simplified mode; each debt once; paid amounts add up to the repayment; amounts in the right currency's decimals; the debt belongs to this group, isn't from a deleted expense, and is owed by payer to payee | Backend `routers/repayments._check` (422, clear messages); DB R5/R6/R7 again | `test_create_rejects` (10 cases), `test_simplified_mode_takes_no_allocations` | ✅ |
+| Any member can record a repayment between two other members | By design (`created_by` records who did) | `test_someone_else_can_record_it` | ✅ |
+| Editing a repayment: date and notes always; people, amounts and allocations not on one from before the switch to simplified mode or from a transfer (409). Its own earlier payment doesn't count against the new one | Backend `routers/repayments.update_repayment` | `test_edit_notes_keeps_allocations_and_money_edit_reallocates`, `test_pre_switch_repayment_only_date_and_notes` | ✅ |
+| Locks are always taken expense first, then debt; if two transactions still deadlock, the client gets 409 "try again" and nothing is saved | DB `allocation_checks` lock order; backend handler for `DeadlockDetected` in `main.py` | Lock order: indirectly by the race tests; deadlock handler: no test (hard to trigger on purpose) | 🟡 |
 | **R7** An original-mode repayment is fully allocated to debts (at COMMIT) | DB constraint triggers `repayment_consistency`, `allocation_consistency` | SQL `R7 original-mode repayment with no allocation` | ✅ |
 | **R5** Allocations only in original-mode groups | DB trigger `allocation_checks` | SQL `R5 allocation from a simplified-mode repayment` | ✅ |
 | Restoring a deleted repayment can't over-pay its debts | DB trigger `repayment_restore` (re-runs R6) | SQL `restore setup …`, `restore a deleted repayment that would over-pay its debt` | ✅ |
@@ -113,11 +118,11 @@ Tests run against a **fresh database `splitmate_test`** built from `db/*.sql` on
 
 | Rule | Enforced by | Verified by | Status |
 |---|---|---|---|
-| Every change is logged (who, what, when) in the same transaction as the change | Backend `services/audit.write_audit`, called by each write endpoint | `test_create_group_makes_creator_a_member_and_logs_it`, `test_join_by_id_without_approval`, `test_leave_keeps_membership_row_and_history` (group, join, leave); `test_create_original_mode_generates_debts`, `test_edit_*`, `test_soft_delete` (expense). Repayments follow in step 3 ⏳ | ✅ / ⏳ |
+| Every change is logged (who, what, when) in the same transaction as the change | Backend `services/audit.write_audit`, called by each write endpoint | `test_create_group_makes_creator_a_member_and_logs_it`, `test_join_by_id_without_approval`, `test_leave_keeps_membership_row_and_history` (group, join, leave); `test_create_original_mode_generates_debts`, `test_edit_*`, `test_soft_delete` (expense); `test_repay_a_whole_debt`, `test_delete_reopens_the_debt_and_unblocks_the_expense` (repayment) | ✅ |
 | One request = one transaction: everything is written, or nothing | Backend `db.get_conn` (commit on success, rollback on error) | Indirectly, by every deferred-rule test | 🟡 |
-| Delete = soft delete (`is_deleted`), nothing is hard-deleted; deleting twice changes nothing; a deleted expense can't be edited (409) | DB: FKs are RESTRICT; endpoints set `is_deleted` | `test_soft_delete`, `test_delete_blocked_by_repayments` (expenses); repayments ⏳ | ✅ / ⏳ |
+| Delete = soft delete (`is_deleted`), nothing is hard-deleted; deleting twice changes nothing; a deleted expense can't be edited (409) | DB: FKs are RESTRICT; endpoints set `is_deleted` | `test_soft_delete`, `test_delete_blocked_by_repayments` (expenses); `test_delete_reopens_the_debt_and_unblocks_the_expense`, `test_stale_version_and_deleted_are_conflicts` (repayments) | ✅ |
 | **R10** Every update bumps `version` and `updated_at` | DB triggers `*_version` | SQL `R10 edit bumps version 1 -> 2` | ✅ |
-| Concurrent edits: the second save gets 409 ("edited by someone else") and nothing is overwritten | Backend `update_expense`: row lock + version check + `UPDATE … WHERE version = %s` | `test_stale_version_is_a_conflict` | ✅ |
+| Concurrent edits: the second save gets 409 ("edited by someone else") and nothing is overwritten | Backend `update_expense`: row lock + version check + `UPDATE … WHERE version = %s` | `test_stale_version_is_a_conflict` (expenses), `test_stale_version_and_deleted_are_conflicts` (repayments) | ✅ |
 | **R9** A cross-group transfer has exactly one repayment in the source group and one expense in the target group, with the right people (at COMMIT) | DB constraint triggers `transfer_*_consistency` | SQL `R9 move bob's remaining 40 from Trip to Flat`, `R9 transfer with no matching expense in target group` | ✅ |
 | **R9** A transfer's two sides are soft-deleted (or restored) together; one live side alone would count the debt twice | DB `check_transfer` | SQL `R9 delete only the source repayment …`, `R9 delete only the target expense …`, `R9 delete both sides … together`, `R9 restore only one side …` | ✅ |
 

@@ -192,23 +192,50 @@ class ExpenseDetailOut(ExpenseOut):
 
 # ── repayments / exchanges / transfers ──
 class AllocationIn(BaseModel):
-    debt_id: int
+    debt_id: UserId        # BIGINT, same range as user ids
     paid_amount: Money     # in the repayment's currency
-    applied_amount: Money  # in the debt's currency
+    applied_amount: Money  # in the debt's currency (rate = applied / paid)
 
 
 class RepaymentIn(BaseModel):
-    payer_id: int
-    payee_id: int
+    payer_id: UserId
+    payee_id: UserId
     currency: CurrencyCode
     amount: Money
     repayment_date: date
     notes: str | None = Field(default=None, max_length=255)
-    allocations: list[AllocationIn] = []  # required in original-mode groups
+    allocations: list[AllocationIn] = []  # original mode: required; simplified mode: must be empty
 
 
 class RepaymentUpdateIn(RepaymentIn):
     version: int
+
+
+class AllocationOut(BaseModel):
+    debt_id: int
+    expense_id: int
+    expense_title: str
+    debt_currency: str
+    paid_amount: Decimal
+    applied_amount: Decimal
+
+
+class RepaymentOut(BaseModel):
+    repayment_id: int
+    group_id: UUID
+    payer_id: int
+    payee_id: int
+    currency: str
+    amount: Decimal
+    repayment_date: date
+    notes: str | None
+    transfer_id: UUID | None
+    created_by: int
+    created_at: datetime
+    updated_at: datetime
+    version: int
+    is_deleted: bool
+    allocations: list[AllocationOut]
 
 
 class ExchangeIn(BaseModel):

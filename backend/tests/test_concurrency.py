@@ -83,3 +83,12 @@ def test_repay_first_then_delete_is_rejected(debt, db):
     assert isinstance(err, psycopg.errors.CheckViolation) and "has repayments" in str(err)
     assert db.execute("SELECT is_deleted FROM expenses WHERE expense_id = %s",
                       (debt["expense"],)).fetchone()["is_deleted"] is False
+
+
+def test_two_repayments_of_the_same_debt_at_once(debt, db):
+    """Both try to pay the whole 50. The second waits for the first (R6 locks the
+    debt row), then sees it already settled and is rejected: no over-payment."""
+    err = race(repay, repay, debt)
+    assert isinstance(err, psycopg.errors.CheckViolation) and "already settled" in str(err)
+    paid = db.execute("SELECT settled FROM v_debt_status WHERE debt_id = %s", (debt["debt"],)).fetchone()["settled"]
+    assert paid == 50

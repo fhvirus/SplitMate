@@ -4,7 +4,31 @@ DB115-1 Final Project: a multi-currency group expense-splitting system (多幣�
 
 Users create or join groups and record shared expenses, repayments and currency exchanges. They then view who owes whom, either as **original debts** (原始債權) or as **simplified net balances** (簡化淨額).
 
-> **Status:** skeleton. Database, login/register and groups (list, create) work end to end. Every other endpoint exists and returns **HTTP 501 `TODO: …`** describing what to build. See [TODO](#todo).
+> **Status (2026-12-08):** database, login/register, groups (create, join, leave), expenses and repayments work in the API, with tests.
+> Balances, suggestions, exchanges, transfers and operator features are next; endpoints not built yet return **HTTP 501 `TODO: …`**.
+> The web app has login and groups only so far. Full list: [TODO](#todo).
+
+## Documentation
+
+| I want to… | Read |
+|---|---|
+| **Install and start** the system | [Quick Start](#quick-start) below, then [Setup details](#7-setup-details) if something fails |
+| **Use** the app (log in, groups, demo accounts) | [docs/user-guide.md](docs/user-guide.md) |
+| Try the **API** by hand | http://localhost:5173/docs after starting ([how to log in there](docs/user-guide.md#try-the-api-in-the-browser)) |
+| See the **database schema** (diagram) | [docs/schema-diagram.md](docs/schema-diagram.md) |
+| See how the schema **differs from the revised proposal** | [docs/schema.md](docs/schema.md), [docs/proposal-mismatches.md](docs/proposal-mismatches.md) |
+| Know **why** the schema changed after TA feedback | [docs/schema-changes.md](docs/schema-changes.md) |
+| See every **business rule**, where it's enforced and its test | [docs/rules.md](docs/rules.md) |
+| See **team decisions** made after the proposal (D1–D5) | [docs/decisions.md](docs/decisions.md) |
+| **Transactions and concurrency** (locks, 409 on conflicts) | [docs/concurrency.md](docs/concurrency.md) |
+| The **SQL of each feature** (for the report) | [docs/sql-features.md](docs/sql-features.md) |
+| **Indexes and performance** | [docs/performance.md](docs/performance.md) |
+| **Security** status | [TODO → Security](#security-audit-2026-12-08) |
+| **Run the tests** / see them in the browser | [Quick Start](#quick-start) table (`pytest`, HTML report) |
+| See **what's left to do** | [TODO](#todo) |
+| Write **backend SQL** safely | [Writing SQL in the backend](#writing-sql-in-the-backend-avoid-sql-injection) |
+
+**This README:** [Requirements](#requirements) · [Quick Start](#quick-start) · [TODO](#todo) · [1. Tech stack](#1-tech-stack) · [2. Architecture](#2-architecture) · [3. Roles](#3-roles) · [4. Repository layout](#4-repository-layout) · [5. Data model](#5-data-model) · [6. API](#6-api-sketch) · [7. Setup details](#7-setup-details) · [8. Demo walkthrough](#8-demo-walkthrough)
 
 ## Requirements
 
@@ -97,16 +121,17 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 - [x] Groups: list, create, detail, members
 - [x] Groups: join, leave (+ demo seed: demo, alice, bob, carol in "Demo group")
 - [ ] Groups: switch settlement mode, history
-- [x] Tests: `docker compose exec backend pytest`. 37 DB rule cases + API tests; every rule mapped in `docs/rules.md`
+- [x] Tests: `docker compose exec backend pytest` (138 tests: 43 DB rule cases, API, settlement, concurrency); every rule mapped in `docs/rules.md`
 - [x] Expenses: create / list / detail / edit (optimistic lock → 409, D1) / soft delete, debt generation (`routers/expenses.py`, `tests/test_expenses.py`)
-- [ ] Repayments with allocations (original mode); repayments + exchanges (simplified mode)
+- [x] Repayments: create with allocations (original) / plain (simplified), list, detail, edit (409), soft delete (`routers/repayments.py`, `tests/test_repayments.py`)
+- [ ] Exchanges (simplified mode; D4: later)
 - [ ] Balances (per currency, from debts as in D2) + debt list + settlement suggestions (per currency, D3)
 - [ ] Balance view for D2 (replaces raw `v_member_balances` on the balances page)
 - [ ] Later (D3/D4): exchange endpoints; FX cross rates via EUR (`services/fx.py`); base-currency total on balances; suggestions + visualization in base currency
 - [ ] Cross-group debt transfer
 - [ ] My records across groups
 - [ ] Operator: currencies, rates, categories, suspend users, reports
-- [ ] Write `audit_logs` in the same transaction as each change (`services/audit.py`; groups already do)
+- [ ] Write `audit_logs` in the same transaction as each change (`services/audit.py`): groups, expenses and repayments do; exchanges, transfers and operator actions will
   - Fixed: `write_audit` now stores dates and Decimal amounts as strings, so `summary=body.model_dump()` is safe (audit 2026-12-08).
 - [x] `services/settlement.py`: `compute_splits` (per-currency decimals, input checks → 422), `generate_debts` + tests
 - [ ] `services/settlement.py`: `suggest_repayments`
@@ -199,29 +224,32 @@ SplitMate/
 ├── backend/
 │   ├── Dockerfile              # dev image: deps only, source is mounted
 │   ├── requirements.txt
-│   ├── requirements-dev.txt    # + pytest, httpx (installed in the Docker image)
-│   ├── tests/                  # pytest: DB rules (via consistency_test.sql), auth, groups, seed
+│   ├── requirements-dev.txt    # + pytest, httpx, pytest-html (installed in the Docker image)
+│   ├── scripts/schema_diagram.py  # prints docs/schema-diagram.md from the live DB
+│   ├── tests/                  # pytest: DB rules (via consistency_test.sql), auth, groups, seed,
+│   │                           #   settlement, expenses, repayments, concurrency
 │   └── app/
-│       ├── main.py             # app, CORS, routers, DB-error → HTTP mapping, /api/health
+│       ├── main.py             # app, routers, DB-error → HTTP mapping, /api/health
 │       ├── config.py           # settings from .env
 │       ├── db.py               # Postgres pool (1 transaction per request) + Mongo client
 │       ├── auth.py             # bcrypt, JWT, CurrentUser / Operator dependencies
 │       ├── deps.py             # require_member(), todo()
 │       ├── schemas.py          # request/response models (shown in /docs)
 │       ├── logging_mw.py       # writes activity_logs to Mongo
+│       ├── seed.py             # demo users + group (SEED_DEMO)
 │       ├── routers/
 │       │   ├── auth.py         # done
 │       │   ├── reference.py    # done: currencies, categories
-│       │   ├── groups.py       # list/create/detail/members done ← copy this pattern
-│       │   ├── expenses.py     # TODO
-│       │   ├── repayments.py   # TODO
+│       │   ├── groups.py       # list/create/detail/members/join/leave done; mode switch, history TODO
+│       │   ├── expenses.py     # done ← copy this pattern (locking, 409, audit)
+│       │   ├── repayments.py   # done
 │       │   ├── exchanges.py    # TODO
 │       │   ├── transfers.py    # TODO
 │       │   ├── balances.py     # TODO
 │       │   └── admin.py        # TODO (operator only)
 │       └── services/
 │           ├── audit.py        # write_audit() — done
-│           ├── settlement.py   # compute_splits done; generate_debts, suggest_repayments TODO
+│           ├── settlement.py   # compute_splits, generate_debts done; suggest_repayments TODO
 │           └── fx.py           # latest_rate() — done
 ├── frontend/                   # React + Vite
 │   ├── Dockerfile              # dev image: deps only, src/ is mounted
@@ -231,6 +259,8 @@ SplitMate/
 │       ├── auth.jsx            # login state
 │       └── pages/              # Login, Register, Groups done; GroupDetail, Admin partly TODO
 └── docs/
+    ├── schema.md               # how to see the schema; differences from the revised proposal
+    ├── schema-diagram.md       # ER diagram (Mermaid), generated from the DB
     ├── schema-changes.md       # what changed since the proposal
     ├── decisions.md            # team decisions after the revised proposal (D1–D5)
     ├── proposal-mismatches.md  # where the repo differs from the revised proposal
@@ -258,7 +288,7 @@ conn.execute(f"SELECT * FROM users WHERE email = '{email}'")            # NEVER:
 
 ### 5.1 Relational (PostgreSQL)
 
-15 tables. Full definitions are in [`db/schema.sql`](db/schema.sql). What changed since the proposal, and why, is in [`docs/schema-changes.md`](docs/schema-changes.md).
+15 tables. Full definitions are in [`db/schema.sql`](db/schema.sql); **diagram:** [`docs/schema-diagram.md`](docs/schema-diagram.md). Differences from the revised proposal: [`docs/schema.md`](docs/schema.md). What changed since the first proposal, and why: [`docs/schema-changes.md`](docs/schema-changes.md).
 
 | Group | Tables |
 |---|---|
