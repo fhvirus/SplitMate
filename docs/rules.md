@@ -18,6 +18,8 @@ Tests run against a **fresh database `splitmate_test`** built from `db/*.sql` on
 | `backend/tests/test_auth.py` | Accounts, login, roles |
 | `backend/tests/test_groups.py` | Groups, membership, change history |
 | `backend/tests/test_seed.py` | Demo data |
+| `backend/tests/test_settlement.py` | Split and debt calculation (pure functions + 500 random cases + DB R1/R2 check) |
+| `backend/tests/test_concurrency.py` | Races between two real DB connections (delete vs. repay) |
 
 **Status** column: ✅ enforced and tested · 🟡 enforced and documented, but no test yet · ⏳ planned (endpoint not built yet).
 "DB" means PostgreSQL itself refuses the bad write, whatever the backend does. The rule numbers R1–R10 match the proposal's table 帳務一致性規則.
@@ -28,6 +30,7 @@ Tests run against a **fresh database `splitmate_test`** built from `db/*.sql` on
 |---|---|---|---|
 | Email is unique, case-insensitive | DB `UNIQUE(email)` + backend lower-cases it; returns 409 | `test_register_duplicate_email_any_case` | ✅ |
 | Valid email, name 1–30 chars, password ≥ 8 chars | Backend `schemas.RegisterIn` (422) | `test_register_rejects_bad_input` | ✅ |
+| Password ≤ 72 **bytes** (bcrypt ignores the rest; 24 Chinese characters = 72 bytes), on register, password change and the demo seed | Backend `schemas.password_problem` (422; the seed logs a warning and creates nothing) | `test_password_limit_is_bytes_not_characters`, `test_change_password`, `test_seed_refuses_a_password_register_would_refuse` | ✅ |
 | Wrong email and wrong password get the same message (no account probing) | Backend `routers/auth.login` | `test_login` | ✅ |
 | Every endpoint except register/login/health/reference data needs a valid token | Backend `auth.get_current_user` | `test_requests_need_a_valid_token` | ✅ |
 | A suspended account can't log in, and its existing tokens stop working | Backend `routers/auth.login` (403), `get_current_user` (401) | `test_suspended_user_is_locked_out` | ✅ |
@@ -66,8 +69,11 @@ Tests run against a **fresh database `splitmate_test`** built from `db/*.sql` on
 | **R5** Debts only exist in original-mode groups | DB trigger `debt_original_only` | SQL `R5 debt item in a simplified-mode group` | ✅ |
 | **D1** An expense with repayments only accepts non-money edits (title, date, category, notes) | Backend `routers/expenses.update_expense`; DB FK RESTRICT on `repayment_allocations.debt_id` as safety net | — | ⏳ |
 | **R8** An expense with (non-deleted) repayments can't be deleted; once those repayments are deleted, it can | DB trigger `expense_delete_guard` | SQL `R8 soft-delete an expense that has repayments`, `R8 delete expense after its repayment is soft-deleted` | ✅ |
-| Split amounts are exact to the cent (leftover cents go to the largest remainders) | Backend `services/settlement.compute_splits` | — | ⏳ (unit tests with step 1) |
-| Debt generation | Backend `services/settlement.generate_debts` | — | ⏳ |
+| **R8 + R6 race** Deleting an expense while someone repays it: whichever locks first wins, the other is rejected | DB: `allocation_checks` reads the expense `FOR SHARE`; the delete's row lock makes the other wait | `test_delete_first_then_repay_is_rejected`, `test_repay_first_then_delete_is_rejected` | ✅ |
+| Splits add up exactly to the amount: each part is rounded down to the currency's smallest unit, and leftover units go to the largest remainders | Backend `services/settlement.compute_splits` | `test_equal_split_adds_up_and_gives_leftover_cent_to_first`, `test_ratio_split_rounding_goes_to_largest_remainder`, `test_invariants_on_500_random_expenses` | ✅ |
+| Amounts respect the currency's decimals (`currencies.minor_unit`: TWD 2, JPY 0) | Backend `compute_splits` / `check_precision` (422) | `test_equal_split_in_a_currency_without_decimals`, `test_compute_splits_rejects[…decimal places]` | ✅ |
+| Split input is complete: exact needs an amount for everyone (and a total equal to the expense), ratio needs a weight > 0, nobody listed twice, nobody's share rounds to 0 | Backend `compute_splits` (`SplitError` → 422, handler in `main.py`) | `test_compute_splits_rejects` (13 cases) | ✅ |
+| Debt generation: per person, net (paid − owed) = owed to them − owed by them; at most one debt per pair; at most (people with a nonzero net − 1) debts; no debt for someone who paid exactly their share | Backend `services/settlement.generate_debts` (largest debtor pays largest creditor); DB R2 re-checks it at COMMIT | `test_single_payer_…`, `test_payer_who_does_not_share`, `test_several_payers_…`, `test_paying_exactly_your_share_creates_no_debt`, `test_invariants_on_500_random_expenses`, `test_database_accepts_generated_debts` (40 random expenses accepted by the real R1/R2 triggers) | ✅ |
 
 ## 4. Repayments and exchanges (proposal 1.2.2)
 
@@ -77,6 +83,7 @@ Tests run against a **fresh database `splitmate_test`** built from `db/*.sql` on
 | One repayment can settle several debts, or part of one | DB table `repayment_allocations` | SQL `R6 bob repays 60 of his 100 debt (partial)` | ✅ |
 | **R6** Payer = the debt's debtor, payee = its creditor | DB trigger `allocation_checks` | SQL `R6 carol pays toward bob's debt` | ✅ |
 | **R6** The repayment and the debt are in the same group | DB trigger `allocation_checks` | SQL `R6 repayment in Club settles a debt from Trip` | ✅ |
+| **R6** A debt whose expense is deleted can't be repaid | DB trigger `allocation_checks` | SQL `R6 repay a debt whose expense is deleted` | ✅ |
 | **R6** Σ settled ≤ debt amount, safe under concurrent repayments (`SELECT … FOR UPDATE` on the debt) | DB trigger `allocation_checks` | SQL `R6 bob repays 60 more (would total 120 > 100)`; concurrency test ⏳ (step 3) | ✅ / ⏳ |
 | Cross-currency repayment: paid (repayment currency) and applied (debt currency) are stored; rate = applied / paid | DB columns `paid_amount`, `applied_amount` | SQL `R6 cross-currency: carol pays 3 USD for 100 TWD debt` | ✅ |
 | Same currency → paid = applied (M6) | Backend repayment endpoint | — | ⏳ |
@@ -106,6 +113,7 @@ Tests run against a **fresh database `splitmate_test`** built from `db/*.sql` on
 | **R10** Every update bumps `version` and `updated_at` | DB triggers `*_version` | SQL `R10 edit bumps version 1 -> 2` | ✅ |
 | Concurrent edits: the second save gets 409 ("edited by someone else") | Backend `UPDATE … WHERE version = %s` | — | ⏳ (step 2) |
 | **R9** A cross-group transfer has exactly one repayment in the source group and one expense in the target group, with the right people (at COMMIT) | DB constraint triggers `transfer_*_consistency` | SQL `R9 move bob's remaining 40 from Trip to Flat`, `R9 transfer with no matching expense in target group` | ✅ |
+| **R9** A transfer's two sides are soft-deleted (or restored) together; one live side alone would count the debt twice | DB `check_transfer` | SQL `R9 delete only the source repayment …`, `R9 delete only the target expense …`, `R9 delete both sides … together`, `R9 restore only one side …` | ✅ |
 
 ## 7. Demo data (testing only)
 

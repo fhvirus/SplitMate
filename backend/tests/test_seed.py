@@ -37,3 +37,11 @@ def test_seed_does_not_re_add_a_member_who_left(client, db):
     client.delete(f"/api/groups/{gid}/members/me", headers=headers)
     seed_demo_data()
     assert client.get("/api/groups", headers=headers).json() == []
+
+
+def test_seed_refuses_a_password_register_would_refuse(db, monkeypatch):
+    for bad in ("short", "密碼" * 13):  # < 8 characters, > 72 bytes
+        monkeypatch.setattr(settings, "demo_email", "bad-seed@splitmate.example")
+        monkeypatch.setattr(settings, "demo_password", bad)
+        seed_demo_data()
+        assert db.execute("SELECT count(*) AS n FROM users WHERE email = 'bad-seed@splitmate.example'").fetchone()["n"] == 0

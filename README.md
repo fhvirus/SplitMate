@@ -106,7 +106,18 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 - [ ] My records across groups
 - [ ] Operator: currencies, rates, categories, suspend users, reports
 - [ ] Write `audit_logs` in the same transaction as each change (`services/audit.py`; groups already do)
-- [ ] `services/settlement.py`: `generate_debts`, `suggest_repayments` (`compute_splits` done)
+  - ⚠ `summary=body.model_dump()` breaks on dates and money: `json.dumps` can't encode `date`/`Decimal`, so the request fails with HTTP 500 and nothing is saved. Use `body.model_dump(mode="json")`, or make `write_audit` encode with `json.dumps(..., default=str)` once for every caller (audit 2026-12-08).
+- [x] `services/settlement.py`: `compute_splits` (per-currency decimals, input checks → 422), `generate_debts` + tests
+- [ ] `services/settlement.py`: `suggest_repayments`
+
+### Security (audit 2026-12-08)
+- [ ] **Publish ports to this laptop only.** `docker-compose.yml` publishes Postgres (5432) and the web app (5173) on every network interface (`0.0.0.0`).
+  On shared Wi-Fi (e.g. the live demo), anyone can run `psql -h <laptop-ip> -U splitmate` with the password `splitmate` from this README and read or change all data.
+  Fix: `"127.0.0.1:${PG_PORT:-5432}:5432"` and `"127.0.0.1:${WEB_PORT:-5173}:5173"`. Only open 5173 to the network if other laptops must join the demo.
+- [ ] **Set a real `JWT_SECRET` on the demo laptop.** The default `dev-only-secret-change-me` is public, so anyone who can reach the app can sign a login token for any user id (operators too).
+  Fix: put `JWT_SECRET=<output of openssl rand -hex 32>` in `.env`. Changing it logs everyone out.
+- [x] Passwords are limited to 72 **bytes** (bcrypt ignores the rest; 24 Chinese characters = 72 bytes), on register, password change and demo seed.
+- [x] SQL injection: all queries use parameters (see "Writing SQL in the backend").
 
 ### Frontend (React)
 - [x] Login / register

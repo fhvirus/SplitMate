@@ -8,7 +8,6 @@ const API = process.env.API_PROXY_TARGET || "http://localhost:8000";
 
 export default defineConfig({
   plugins: [react()],
-  envDir: "..", // read VITE_* from the repo-root .env (local runs only)
   server: {
     port: 5173,
     proxy: {

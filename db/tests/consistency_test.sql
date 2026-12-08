@@ -329,4 +329,34 @@ SELECT pg_temp.expect_fail('FK expense in a currency that does not exist', $q$
     VALUES ('00000000-0000-0000-0000-00000000000c', 'X', '2026-11-05', 'XXX', 10, 'equal', 1);
 $q$);
 
+-- Audit fixes (2026-12-08) ----------------------------------------------------
+SELECT pg_temp.expect_fail('R6 repay a debt whose expense is deleted', $q$
+    INSERT INTO expenses (expense_id, group_id, title, expense_date, currency, amount, split_method, created_by)
+    VALUES (30, '00000000-0000-0000-0000-00000000000c', 'Cancelled', '2026-11-08', 'TWD', 100, 'equal', 1);
+    INSERT INTO expense_payers VALUES (30, 1, 100);
+    INSERT INTO expense_splits (expense_id, user_id, owed_amount) VALUES (30,1,50),(30,2,50);
+    INSERT INTO debt_items (debt_id, expense_id, creditor_id, debtor_id, amount) VALUES (30, 30, 1, 2, 50);
+    SET CONSTRAINTS ALL IMMEDIATE;
+    UPDATE expenses SET is_deleted = TRUE WHERE expense_id = 30;
+    SET CONSTRAINTS ALL DEFERRED;
+    INSERT INTO repayments (repayment_id, group_id, payer_id, payee_id, currency, amount, repayment_date, created_by)
+    VALUES (30, '00000000-0000-0000-0000-00000000000c', 2, 1, 'TWD', 50, '2026-11-08', 2);
+    INSERT INTO repayment_allocations VALUES (30, 30, 50, 50);
+$q$);
+
+-- transfer ...71 (repayment 6 in Trip, expense 3 in Flat) is live here
+SELECT pg_temp.expect_fail('R9 delete only the source repayment of a transfer', $q$
+    UPDATE repayments SET is_deleted = TRUE WHERE repayment_id = 6;
+$q$);
+SELECT pg_temp.expect_fail('R9 delete only the target expense of a transfer', $q$
+    UPDATE expenses SET is_deleted = TRUE WHERE expense_id = 3;
+$q$);
+SELECT pg_temp.expect_ok('R9 delete both sides of a transfer together', $q$
+    UPDATE repayments SET is_deleted = TRUE WHERE repayment_id = 6;
+    UPDATE expenses   SET is_deleted = TRUE WHERE expense_id = 3;
+$q$);
+SELECT pg_temp.expect_fail('R9 restore only one side of a deleted transfer', $q$
+    UPDATE repayments SET is_deleted = FALSE WHERE repayment_id = 6;
+$q$);
+
 ROLLBACK;

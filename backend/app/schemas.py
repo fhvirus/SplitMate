@@ -16,10 +16,31 @@ CurrencyCode = str
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
+def password_problem(password: str) -> str | None:
+    """Why a new password is not allowed, or None. Used by register, password
+    change and the demo seed. bcrypt only reads the first 72 BYTES, so a longer
+    password would match anything with the same start; Chinese characters are
+    3 bytes each in UTF-8."""
+    if len(password) < 8:
+        return "must be at least 8 characters"
+    if len(password.encode()) > 72:
+        return "is too long: at most 72 bytes (72 letters/digits, or 24 Chinese characters)"
+    return None
+
+
+def _check_password(v: str) -> str:
+    problem = password_problem(v)
+    if problem:
+        raise ValueError(problem)
+    return v
+
+
 class RegisterIn(BaseModel):
     user_name: str = Field(min_length=1, max_length=30)
     email: str = Field(max_length=100)
-    password: str = Field(min_length=8, max_length=72)
+    password: str
+
+    _password = field_validator("password")(_check_password)
 
     @field_validator("user_name", "email")
     @classmethod
@@ -41,7 +62,9 @@ class LoginIn(BaseModel):
 
 class PasswordChangeIn(BaseModel):
     old_password: str
-    new_password: str = Field(min_length=8, max_length=72)
+    new_password: str
+
+    _new_password = field_validator("new_password")(_check_password)
 
 
 class UserOut(BaseModel):

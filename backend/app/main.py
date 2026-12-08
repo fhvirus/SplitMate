@@ -7,7 +7,6 @@ Interactive docs:    http://localhost:8000/docs
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from psycopg import errors as pg
 
@@ -15,6 +14,7 @@ from .config import settings
 from .db import mongo, pool
 from .logging_mw import ActivityLogMiddleware
 from .seed import seed_demo_data
+from .services.settlement import SplitError
 from .routers import admin, auth, balances, exchanges, expenses, groups, reference, repayments, transfers
 
 
@@ -30,14 +30,9 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="SplitMate API", version="0.1.0", lifespan=lifespan)
 
+# No CORS middleware: the browser calls the API through the Vite proxy
+# (frontend/vite.config.js), so page and API share one origin.
 app.add_middleware(ActivityLogMiddleware)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origin_list,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 for r in (auth, reference, groups, expenses, repayments, exchanges, transfers, balances, admin):
     app.include_router(r.router, prefix="/api")
@@ -49,6 +44,12 @@ for r in (auth, reference, groups, expenses, repayments, exchanges, transfers, b
 @app.exception_handler(pg.CheckViolation)
 async def check_violation(_: Request, exc: pg.CheckViolation):
     return JSONResponse(status_code=422, content={"detail": exc.diag.message_primary})
+
+
+# Input that can't be split (services/settlement.py): explain why, as a 422.
+@app.exception_handler(SplitError)
+async def split_error(_: Request, exc: SplitError):
+    return JSONResponse(status_code=422, content={"detail": str(exc)})
 
 
 @app.exception_handler(pg.UniqueViolation)

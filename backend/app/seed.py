@@ -19,6 +19,7 @@ from psycopg import Connection
 from .auth import hash_password
 from .config import settings
 from .db import pool
+from .schemas import password_problem
 from .services.audit import write_audit
 
 log = logging.getLogger("uvicorn.error")
@@ -43,6 +44,10 @@ def _get_or_create_user(conn: Connection, name: str, email: str, pw_hash: str) -
 
 
 def seed_demo_data() -> None:
+    problem = password_problem(settings.demo_password)  # same rule as registering
+    if problem:
+        log.warning("Demo data not created: DEMO_PASSWORD %s", problem)
+        return
     try:
         pw_hash = hash_password(settings.demo_password)  # one bcrypt hash for all demo users
         with pool.connection() as conn:  # one transaction

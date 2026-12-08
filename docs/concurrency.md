@@ -5,6 +5,7 @@
 | Every write request | Half-written records | One transaction per request: commit at the end, rollback on any error | `backend/app/db.py` `get_conn` |
 | Expense with payers/splits/debts | Totals don't add up | Deferred constraint triggers R1/R2 checked at COMMIT | `db/constraints.sql` |
 | Two clients repay the same debt | Over-payment | Trigger R6 locks the debt row (`SELECT … FOR UPDATE`) | `db/constraints.sql` |
+| One client deletes an expense while another repays it | A payment against a deleted expense, which then counts nowhere | Trigger R6 reads the expense `FOR SHARE`. If the delete locked the row first, the repayment waits and then sees `is_deleted`; if the repayment locked first, the delete waits and R8 then sees the repayment | `db/constraints.sql`; tested in `backend/tests/test_concurrency.py` |
 | Two clients edit the same expense | Lost update | Optimistic locking: `UPDATE … WHERE version = $v`, 0 rows → HTTP 409 | `routers/expenses.py` (TODO) |
 | Cross-group transfer | Only one side written | Both sides in one transaction, rule R9 at COMMIT | `routers/transfers.py` (TODO) |
 

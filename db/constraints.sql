@@ -12,12 +12,12 @@
 --   R3  payers/splitters/repayment/exchange users are current members
 --   R4  settlement mode only goes original -> simplified
 --   R5  debt_items & allocations only in original mode; exchanges only in simplified
---   R6  allocation: payer = debtor, payee = creditor, same group,
---       Σ applied ≤ debt amount (row lock on the debt => safe under concurrency)
+--   R6  allocation: payer = debtor, payee = creditor, same group, expense
+--       not deleted, Σ applied ≤ debt amount (row locks => safe under concurrency)
 --   R7  original-mode repayment: Σ allocation paid_amount = amount   (deferred)
 --   R8  a paid debt's expense can't be soft-deleted
 --   R9  debt transfer: one repayment in source + one expense in target,
---       with the right people on each side                           (deferred)
+--       with the right people on each side; deleted only together    (deferred)
 --   R10 updated_at / version bumped on every update (optimistic locking)
 
 BEGIN;
@@ -193,6 +193,7 @@ DECLARE
     r        repayments%ROWTYPE;
     d        debt_items%ROWTYPE;
     d_group  UUID;
+    d_gone   BOOLEAN;
     v_used   NUMERIC;
 BEGIN
     SELECT * INTO r FROM repayments WHERE repayment_id = NEW.repayment_id;
@@ -200,10 +201,16 @@ BEGIN
     -- Lock the debt row: two concurrent repayments on the same debt now run
     -- one after the other, so the sum below can't be stale (no over-payment).
     SELECT * INTO d FROM debt_items WHERE debt_id = NEW.debt_id FOR UPDATE;
-    SELECT group_id INTO d_group FROM expenses WHERE expense_id = d.expense_id;
+    -- FOR SHARE on the expense: a concurrent soft-delete of it waits for us
+    -- (then R8 sees this allocation), or we wait for it (then we see is_deleted).
+    SELECT group_id, is_deleted INTO d_group, d_gone FROM expenses WHERE expense_id = d.expense_id FOR SHARE;
 
     IF group_mode(r.group_id) <> 'original' THEN
         RAISE EXCEPTION 'allocations are only used in original-mode groups'
+              USING ERRCODE = 'check_violation';
+    END IF;
+    IF d_gone THEN
+        RAISE EXCEPTION 'debt %: its expense % is deleted', d.debt_id, d.expense_id
               USING ERRCODE = 'check_violation';
     END IF;
     IF d_group <> r.group_id THEN
@@ -311,11 +318,29 @@ CREATE TRIGGER expense_delete_guard BEFORE UPDATE OF is_deleted ON expenses
 CREATE FUNCTION check_transfer(p_transfer UUID) RETURNS void
 LANGUAGE plpgsql AS $$
 DECLARE
-    t  debt_transfers%ROWTYPE;
+    t         debt_transfers%ROWTYPE;
+    rep_all   INT;  rep_live  INT;
+    exp_all   INT;  exp_live  INT;
 BEGIN
     SELECT * INTO t FROM debt_transfers WHERE transfer_id = p_transfer;
     IF NOT FOUND THEN
         RETURN;
+    END IF;
+
+    -- Soft delete: both sides go (or come back) together. A whole deleted
+    -- transfer is fine; one live side alone would count the debt twice.
+    SELECT count(*), count(*) FILTER (WHERE NOT is_deleted) INTO rep_all, rep_live
+    FROM repayments WHERE transfer_id = p_transfer;
+    SELECT count(*), count(*) FILTER (WHERE NOT is_deleted) INTO exp_all, exp_live
+    FROM expenses WHERE transfer_id = p_transfer;
+    IF rep_all > 0 AND exp_all > 0 THEN
+        IF rep_live = 0 AND exp_live = 0 THEN
+            RETURN;
+        END IF;
+        IF rep_live = 0 OR exp_live = 0 THEN
+            RAISE EXCEPTION 'transfer %: delete or restore its repayment and its expense together', p_transfer
+                  USING ERRCODE = 'check_violation';
+        END IF;
     END IF;
 
     -- source side: debtor repays creditor

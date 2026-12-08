@@ -26,11 +26,13 @@ from it, so the final report can describe the system as built. Decisions are in
 | Enum values | Capitalised (`Original`, `Equal`, `User`, `Market`, …) | Lowercase (`original`, `equal`, `user`, `market`, …) |
 | `EXPENSE_SPLITTER.Weight` | "only used by Ratio" | Not enforced: there is no CHECK linking `weight` to `split_method` |
 | `AUDIT_LOG.Action` | {Create, Update, Delete, …} | Also `restore`, `join`, `leave` and `switch` |
+| `CURRENCY.Minor_unit` | 0–4 | CHECK allows 0–4, but every amount column is `NUMERIC(14,2)`, so a currency with 3 or 4 decimals (e.g. KWD) can't be stored exactly. All seeded currencies use 0 or 2. Operators should not add 3- or 4-decimal currencies unless the money columns are widened |
 | Table names | `USER`, `GROUP`, `EXPENSE_SPLITTER`, … | `users`, `groups`, `expense_splits`, … (the reserved-word reason is given in the proposal) |
 
 ## 3. Code issues found during the check (not proposal mismatches)
 
-- `services/settlement.compute_splits`: an `exact` split with no `owed_amount` raises `TypeError` → HTTP 500.
+- ~~`services/settlement.compute_splits`: an `exact` split with no `owed_amount` raises `TypeError` → HTTP 500.~~ Fixed: it now raises `SplitError` → 422 with a message.
+- ~~Splits were always rounded to cents, even for currencies without decimals (1000 JPY / 3 → 333.34).~~ Fixed: rounding follows `currencies.minor_unit`.
 - A `ForeignKeyViolation` always returns "Referenced row not found", even when the cause is a RESTRICT
   (e.g. trying to remove a paid debt). That message is misleading.
 - ~~The 16 consistency tests were not re-run during this check.~~ Now run by `pytest` on a fresh database, all passing (see [`rules.md`](rules.md)).

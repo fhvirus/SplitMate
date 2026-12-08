@@ -20,8 +20,16 @@ def test_register_rejects_bad_input(client):
     for body in ({"user_name": "a", "email": "a@b", "password": "password1"},     # no dot in domain
                  {"user_name": "a", "email": "abc", "password": "password1"},
                  {"user_name": "", "email": "x@y.com", "password": "password1"},  # empty name
-                 {"user_name": "a", "email": "x@y.com", "password": "short"}):    # < 8 chars
+                 {"user_name": "a", "email": "x@y.com", "password": "short"},     # < 8 chars
+                 {"user_name": "a", "email": "x@y.com", "password": "密碼" * 13}): # 78 bytes > bcrypt's 72
         assert client.post("/api/auth/register", json=body).status_code == 422, body
+
+
+def test_password_limit_is_bytes_not_characters(client):
+    ok = client.post("/api/auth/register", json={"user_name": "z", "email": "zh@test.example", "password": "密碼" * 12})
+    assert ok.status_code == 201  # 24 Chinese characters = 72 bytes: the most bcrypt reads
+    r = client.post("/api/auth/register", json={"user_name": "z", "email": "zh2@test.example", "password": "密碼" * 13})
+    assert r.status_code == 422 and "72 bytes" in str(r.json()["detail"])
 
 
 def test_login(client, make_user):
@@ -50,6 +58,8 @@ def test_change_password(client, make_user):
     u = make_user()
     wrong = client.put("/api/auth/password", headers=u["headers"], json={"old_password": "nope", "new_password": "newpass99"})
     assert wrong.status_code == 400
+    too_long = client.put("/api/auth/password", headers=u["headers"], json={"old_password": u["password"], "new_password": "x" * 73})
+    assert too_long.status_code == 422
     ok = client.put("/api/auth/password", headers=u["headers"], json={"old_password": u["password"], "new_password": "newpass99"})
     assert ok.status_code == 204
     assert client.post("/api/auth/login", json={"email": u["email"], "password": "newpass99"}).status_code == 200

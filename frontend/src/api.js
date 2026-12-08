@@ -1,9 +1,8 @@
 // All calls to the backend go through here. The frontend only talks to the
 // API (client-server); it never touches the databases directly.
 
-// Same origin by default: the Vite dev server proxies /api to the backend
-// (vite.config.js). Set VITE_API_URL only to call a backend elsewhere.
-const BASE = (import.meta.env.VITE_API_URL || "") + "/api";
+// Same origin: the Vite dev server proxies /api to the backend (vite.config.js).
+const BASE = "/api";
 
 // Field names in validation errors -> labels the user sees on the forms.
 const FIELD_LABELS = { user_name: "Name", email: "Email", password: "Password",
