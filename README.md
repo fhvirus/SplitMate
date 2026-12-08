@@ -25,7 +25,7 @@ docker compose up -d      # first run builds 2 small images (~1–2 min)
 ```
 
 Then:
-1. Open **http://localhost:5173**, register an account, and create a group.
+1. Open **http://localhost:5173** and log in as **`demo@splitmate.test` / `demo1234`** (demo user with one group), or register your own account.
 2. API docs: **http://localhost:5173/docs**
 3. Health check: `curl localhost:5173/api/health` → `{"postgres":"ok","mongo":"ok"}`
 
@@ -285,6 +285,8 @@ Only the web app (`5173`) and Postgres (`5432`) are published; the browser reach
 the Vite proxy (`/api`, `/docs`). On the first `docker compose up`, Postgres runs `db/schema.sql`,
 `db/constraints.sql`, `db/indexes.sql` and `db/seed/reference_data.sql` in that order. Later starts reuse the existing data.
 
+- **Demo data (for testing):** on startup the backend creates the user `demo@splitmate.test` / `demo1234` and the group "Demo group" if they don't exist (`backend/app/seed.py`). It never changes existing rows, so restarting is safe.
+  Turn it off with `SEED_DEMO=false` in `.env` (do this for the 1M-row data set and for a clean demo). Change the account with `DEMO_USER_NAME`, `DEMO_EMAIL`, `DEMO_PASSWORD`, then reset the database to apply. Outside Docker it is off unless `SEED_DEMO=true`.
 - **No `.env` needed.** Copy `.env.example` to `.env` only to change a default (ports, passwords, memory).
 - **Memory:** each container has a cap (Postgres 1 GB, Mongo 512 MB, backend 384 MB, frontend 512 MB). The stack uses ~300 MB when idle. For the 1M-row benchmark set `PG_MEM_LIMIT=2g` in `.env` if Postgres exits with code 137.
 - **Schema changed / start over:** `docker compose down -v && docker compose up -d` (wipes all data, reruns the init files).

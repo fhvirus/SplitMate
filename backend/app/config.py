@@ -17,6 +17,14 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 720
     cors_origins: str = "http://localhost:5173"
 
+    # Demo data for testing (see seed.py). Off unless SEED_DEMO=true;
+    # docker-compose.yml turns it on by default for the dev stack.
+    seed_demo: bool = False
+    demo_user_name: str = "demo"
+    demo_email: str = "demo@splitmate.test"
+    demo_password: str = "demo1234"
+    demo_group_name: str = "Demo group"
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

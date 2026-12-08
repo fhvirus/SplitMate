@@ -21,7 +21,7 @@ export default function Register() {
   }
 
   return (
-    <form className="card narrow" onSubmit={submit}>
+    <form className="card narrow" onSubmit={submit} noValidate>
       <h1>Register</h1>
       <label>Name<input value={form.user_name} onChange={set("user_name")} maxLength={30} required /></label>
       <label>Email<input type="email" value={form.email} onChange={set("email")} required /></label>

@@ -1,21 +1,37 @@
 """Request/response models. FastAPI validates requests against these and shows them in /docs."""
 
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 Money = Decimal  # sent as strings/numbers, stored as NUMERIC(14,2)
 CurrencyCode = str
 
 
 # ── auth ──
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
 class RegisterIn(BaseModel):
     user_name: str = Field(min_length=1, max_length=30)
-    email: str = Field(max_length=100, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    email: str = Field(max_length=100)
     password: str = Field(min_length=8, max_length=72)
+
+    @field_validator("user_name", "email")
+    @classmethod
+    def strip(cls, v: str) -> str:
+        return v.strip()
+
+    @field_validator("email")
+    @classmethod
+    def valid_email(cls, v: str) -> str:
+        if not EMAIL_RE.match(v):
+            raise ValueError("not a valid email address (e.g. name@example.com)")
+        return v
 
 
 class LoginIn(BaseModel):

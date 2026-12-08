@@ -21,7 +21,7 @@ export default function Login() {
   }
 
   return (
-    <form className="card narrow" onSubmit={submit}>
+    <form className="card narrow" onSubmit={submit} noValidate>
       <h1>Log in</h1>
       <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
       <label>Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>

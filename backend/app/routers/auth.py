@@ -10,15 +10,17 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 @router.post("/register", response_model=TokenOut, status_code=201)
 def register(body: RegisterIn, conn: Conn):
-    # duplicate email -> UniqueViolation -> 409 (handler in main.py)
     user = conn.execute(
         """
         INSERT INTO users (user_name, email, password_hash)
         VALUES (%s, lower(%s), %s)
+        ON CONFLICT (email) DO NOTHING
         RETURNING user_id, user_name, email, role, status
         """,
         (body.user_name, body.email, hash_password(body.password)),
     ).fetchone()
+    if user is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This email is already registered. Log in instead.")
     return {"access_token": create_token(user["user_id"], user["role"]), "user": user}
 
 

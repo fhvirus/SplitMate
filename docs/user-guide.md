@@ -17,7 +17,15 @@ To stop: `docker compose down`. Your data is kept until you run `docker compose 
 
 ## 2. Create an account and log in
 
-There are no built-in accounts. Everyone registers their own:
+**Quickest way:** log in with the demo account, which comes with one group ("Demo group"):
+
+| Email | Password |
+|---|---|
+| `demo@splitmate.test` | `demo1234` |
+
+It is created automatically while demo data is on (the default for this test setup). It can be turned off or changed in `.env`; see the README, section "Setup details".
+
+**Your own account:**
 
 1. On the login page, click **Register**.
 2. Enter a name, an email and a password (at least 8 characters), and click **Create account**.

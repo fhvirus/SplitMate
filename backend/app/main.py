@@ -14,12 +14,15 @@ from psycopg import errors as pg
 from .config import settings
 from .db import mongo, pool
 from .logging_mw import ActivityLogMiddleware
+from .seed import seed_demo_data
 from .routers import admin, auth, balances, exchanges, expenses, groups, reference, repayments, transfers
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     pool.open()
+    if settings.seed_demo:
+        seed_demo_data()
     yield
     pool.close()
     mongo.close()

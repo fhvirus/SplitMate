@@ -60,6 +60,11 @@ services:
       JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me}
       JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-720}
       WATCHFILES_FORCE_POLLING: ${WATCH_POLLING:-}
+      # Demo user + group for testing (backend/app/seed.py). SEED_DEMO=false to turn off.
+      SEED_DEMO: ${SEED_DEMO:-true}
+      DEMO_USER_NAME: ${DEMO_USER_NAME:-demo}
+      DEMO_EMAIL: ${DEMO_EMAIL:-demo@splitmate.test}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-demo1234}
     volumes:
       - ./backend:/app
     depends_on:
