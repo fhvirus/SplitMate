@@ -40,6 +40,7 @@ reloads the API (uvicorn `--reload`) or the page (Vite). Rebuild only after chan
 | Reset the database (re-runs `db/*.sql`) | `docker compose down -v && docker compose up -d` |
 | SQL shell | `docker compose exec postgres psql -U splitmate -d splitmate` |
 | Tests (DB rules + API) | `docker compose exec backend pytest`. Uses its own fresh database; see [`docs/rules.md`](docs/rules.md) |
+| Test report in the browser | `docker compose exec backend pytest --html=test-report.html --self-contained-html`, then open `backend/test-report.html` |
 
 **Local configuration:** the defaults need no `.env`. To change a setting on your machine only,
 create a `.env` in the repo root (git-ignored) with just the lines you need; `.env.example` lists them all.
