@@ -2,7 +2,7 @@
 
 compute_splits     done   amount + method -> owed amount per person (exact to the currency's smallest unit)
 generate_debts     done   original mode: who paid / who owes -> debt_items rows
-suggest_repayments TODO   both modes: who should pay whom (step 4)
+suggest_repayments done   simplified mode: who should pay whom, per currency
 
 Money is Decimal everywhere. `minor_unit` is currencies.minor_unit: the number
 of decimals the currency uses (TWD 2, JPY 0). The DB stores NUMERIC(14,2), so
@@ -127,7 +127,12 @@ def generate_debts(payers: list[dict], splits: list[dict]) -> list[dict]:
         net[s["user_id"]] = net.get(s["user_id"], Decimal(0)) - Decimal(s["owed_amount"])
     if sum(net.values()) != 0:
         raise SplitError("total paid must equal total owed")
+    return _match(net)
 
+
+def _match(net: dict[int, Decimal]) -> list[dict]:
+    """Greedy: the one who owes most pays the one owed most, as much as
+    possible, then move on. `net` must add up to 0. Sorted by creditor, debtor."""
     # largest first; user_id breaks ties so equal inputs give equal outputs
     creditors = sorted(([u, n] for u, n in net.items() if n > 0), key=lambda x: (-x[1], x[0]))
     debtors = sorted(([u, -n] for u, n in net.items() if n < 0), key=lambda x: (-x[1], x[0]))
@@ -147,8 +152,21 @@ def generate_debts(payers: list[dict], splits: list[dict]) -> list[dict]:
 
 
 def suggest_repayments(balances: list[dict]) -> list[dict]:
-    """TODO (step 4). Simplified mode: per currency, greedy-match the largest
-    debtor with the largest creditor (decision D3). Original mode: remaining
-    amount per (debtor -> creditor, currency) from v_debt_status.
+    """Simplified mode (decision D3): per currency, who should pay whom so that
+    everyone ends at 0, with few payments (same greedy matching as generate_debts).
+
+    balances: [{"user_id", "currency", "balance"}] (positive = is owed money);
+    each currency must add up to 0, as v_member_balances does.
+    Returns [{"payer_id", "payee_id", "currency", "amount"}], by currency, payee, payer.
     """
-    raise NotImplementedError
+    by_currency: dict[str, dict[int, Decimal]] = {}
+    for b in balances:
+        by_currency.setdefault(b["currency"], {})[b["user_id"]] = Decimal(b["balance"])
+    out = []
+    for currency in sorted(by_currency):
+        net = by_currency[currency]
+        if sum(net.values()) != 0:  # can't happen with v_member_balances; never suggest a wrong payment
+            raise ValueError(f"{currency} balances add up to {sum(net.values())}, not 0")
+        out += [{"payer_id": d["debtor_id"], "payee_id": d["creditor_id"], "currency": currency, "amount": d["amount"]}
+                for d in _match(net)]
+    return out

@@ -1,0 +1,89 @@
+"""Balances, debt list and suggestions (backend: routers/balances.py; decisions D2, D3)."""
+
+
+def expense(client, t, amount, payer="a", splitters="abc", currency="TWD", date="2026-12-01"):
+    r = client.post(f"/api/groups/{t['group']}/expenses", headers=t[payer]["headers"], json={
+        "title": f"E{amount}", "expense_date": date, "currency": currency, "amount": str(amount),
+        "split_method": "equal", "payers": [{"user_id": t[payer]["user_id"], "paid_amount": str(amount)}],
+        "splits": [{"user_id": t[k]["user_id"]} for k in splitters]})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def get(client, t, what, **params):
+    r = client.get(f"/api/groups/{t['group']}/{what}", headers=t["a"]["headers"], params=params)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def balances(client, t):
+    names = {t[k]["user_id"]: k for k in "abc"}
+    return {(names[b["user_id"]], b["currency"]): b["balance"] for b in get(client, t, "balances")}
+
+
+def suggestions(client, t):
+    names = {t[k]["user_id"]: k for k in "abc"}
+    return [(names[s["payer_id"]], names[s["payee_id"]], s["currency"], s["amount"], s["debt_ids"])
+            for s in get(client, t, "suggestions")]
+
+
+def test_original_mode(client, trio):
+    t = trio()
+    e1 = expense(client, t, 300, date="2026-12-01")                  # bob, carol owe alice 100 each
+    e2 = expense(client, t, 100, splitters="ab", date="2026-12-03")  # bob owes alice 50 more
+    d1 = next(d["debt_id"] for d in e1["debts"] if d["debtor_id"] == t["b"]["user_id"])
+    d2 = e2["debts"][0]["debt_id"]
+    dc = next(d["debt_id"] for d in e1["debts"] if d["debtor_id"] == t["c"]["user_id"])
+    assert balances(client, t) == {("a", "TWD"): "250.00", ("b", "TWD"): "-150.00", ("c", "TWD"): "-100.00"}
+    assert suggestions(client, t) == [("b", "a", "TWD", "150.00", [d1, d2]),   # oldest debt first
+                                      ("c", "a", "TWD", "100.00", [dc])]
+
+    # bob pays his older debt with 3.12 USD (M1: it counts as the 100 TWD it settles)
+    r = client.post(f"/api/groups/{t['group']}/repayments", headers=t["b"]["headers"], json={
+        "payer_id": t["b"]["user_id"], "payee_id": t["a"]["user_id"], "currency": "USD", "amount": "3.12",
+        "repayment_date": "2026-12-04", "allocations": [{"debt_id": d1, "paid_amount": "3.12", "applied_amount": "100"}]})
+    assert r.status_code == 201, r.text
+    assert balances(client, t) == {("a", "TWD"): "150.00", ("b", "TWD"): "-50.00", ("c", "TWD"): "-100.00"}
+    assert suggestions(client, t) == [("b", "a", "TWD", "50.00", [d2]), ("c", "a", "TWD", "100.00", [dc])]
+
+    debts = get(client, t, "debts")
+    assert [d["debt_id"] for d in debts][0] == d2                     # newest expense first
+    assert [d["debt_id"] for d in get(client, t, "debts", status="settled")] == [d1]
+    assert sorted(d["debt_id"] for d in get(client, t, "debts", status="open")) == sorted([d2, dc])
+    assert {d["expense_title"] for d in debts} == {"E300", "E100"}
+
+
+def test_simplified_mode_per_currency(client, trio):
+    t = trio("simplified")
+    expense(client, t, 300)                                  # alice +200, bob -100, carol -100
+    expense(client, t, 90, payer="c", splitters="bc")        # carol +45, bob -45
+    expense(client, t, 1000, payer="b", splitters="ab", currency="JPY")
+    assert balances(client, t) == {("a", "TWD"): "200.00", ("b", "TWD"): "-145.00", ("c", "TWD"): "-55.00",
+                                   ("b", "JPY"): "500.00", ("a", "JPY"): "-500.00"}
+    assert suggestions(client, t) == [("a", "b", "JPY", "500.00", []),
+                                      ("b", "a", "TWD", "145.00", []), ("c", "a", "TWD", "55.00", [])]
+    assert get(client, t, "debts") == []
+
+
+def test_after_switch_old_debts_and_new_records_add_up(client, db, trio):
+    """D2: unpaid debts from before the switch + raw amounts of records after it."""
+    t = trio()
+    expense(client, t, 200, splitters="ab")                  # bob owes alice 100 (a debt)
+    db.execute("UPDATE groups SET settlement_mode = 'simplified' WHERE group_id = %s", (t["group"],))
+    expense(client, t, 60, payer="c", splitters="bc")        # carol +30, bob -30 (no debt)
+    assert balances(client, t) == {("a", "TWD"): "100.00", ("b", "TWD"): "-130.00", ("c", "TWD"): "30.00"}
+    assert suggestions(client, t) == [("b", "a", "TWD", "100.00", []), ("b", "c", "TWD", "30.00", [])]
+
+
+def test_settled_group_is_empty_and_bad_status_is_422(client, trio):
+    t = trio()
+    assert get(client, t, "balances") == [] and get(client, t, "suggestions") == []
+    r = client.get(f"/api/groups/{t['group']}/debts", headers=t["a"]["headers"], params={"status": "paid"})
+    assert r.status_code == 422
+
+
+def test_non_member_gets_404(client, make_user, trio):
+    t = trio()
+    h = make_user("outsider")["headers"]
+    for what in ("balances", "debts", "suggestions"):
+        assert client.get(f"/api/groups/{t['group']}/{what}", headers=h).status_code == 404

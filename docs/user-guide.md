@@ -60,8 +60,9 @@ Click a group to open it. The page shows its members and its **Group ID**.
 
 ## 4. Expenses, repayments, balances *(API only for now)*
 
-The group page has placeholders for these sections. Expenses and repayments already work in the API
-(see [Try the API in the browser](#try-the-api-in-the-browser)); the web pages are being built:
+The group page has placeholders for these sections. Expenses, repayments, balances, the debt list and
+suggested repayments already work in the API (see [Try the API in the browser](#try-the-api-in-the-browser));
+the web pages are being built:
 
 | Section | What it will do |
 |---|---|

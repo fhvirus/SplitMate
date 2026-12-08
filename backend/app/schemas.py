@@ -164,6 +164,27 @@ class DebtOut(BaseModel):
     status: Literal["unpaid", "partial", "settled"]
 
 
+class GroupDebtOut(DebtOut):
+    expense_id: int
+    expense_title: str
+    expense_date: date
+    currency: str
+
+
+class BalanceOut(BaseModel):
+    user_id: int
+    currency: str
+    balance: Decimal  # positive = the group owes this member
+
+
+class SuggestionOut(BaseModel):
+    payer_id: int
+    payee_id: int
+    currency: str
+    amount: Decimal
+    debt_ids: list[int]  # original mode: the debts to allocate to, oldest first; [] in simplified mode
+
+
 class ExpenseOut(BaseModel):
     expense_id: int
     group_id: UUID

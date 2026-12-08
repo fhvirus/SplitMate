@@ -9,7 +9,7 @@ from decimal import Decimal as D
 
 import pytest
 
-from app.services.settlement import SplitError, compute_splits, generate_debts
+from app.services.settlement import SplitError, compute_splits, generate_debts, suggest_repayments
 
 U = [{"user_id": i} for i in range(1, 7)]  # split entries for users 1..6
 
@@ -138,6 +138,44 @@ def test_invariants_on_500_random_expenses():
         assert len(pairs) == len(set(pairs))                                 # UNIQUE in debt_items
         movers = sum(1 for n in net.values() if n != 0)
         assert len(rows) <= max(movers - 1, 0)
+
+
+# ── suggest_repayments (simplified mode, per currency) ─────────────────────
+
+def bal(*rows):
+    return [{"user_id": u, "currency": c, "balance": D(str(b))} for u, c, b in rows]
+
+
+def test_suggestions_per_currency_largest_first():
+    rows = suggest_repayments(bal((1, "TWD", 200), (2, "TWD", -145), (3, "TWD", -55),
+                                 (2, "JPY", 500), (1, "JPY", -500)))
+    assert [(r["payer_id"], r["payee_id"], r["currency"], r["amount"]) for r in rows] == [
+        (1, 2, "JPY", D(500)), (2, 1, "TWD", D(145)), (3, 1, "TWD", D(55))]
+
+
+def test_suggestions_nothing_to_do():
+    assert suggest_repayments([]) == []
+
+
+def test_suggestions_refuse_balances_that_dont_add_up():
+    with pytest.raises(ValueError, match="TWD balances add up to 10"):
+        suggest_repayments(bal((1, "TWD", 100), (2, "TWD", -90)))
+
+
+def test_suggestions_settle_everyone_on_random_balances():
+    rng = random.Random(3)
+    for _ in range(300):
+        people = rng.sample(range(1, 30), rng.randint(2, 12))
+        cents = [rng.randint(-50_000, 50_000) for _ in people[:-1]]
+        rows = bal(*[(u, "TWD", D(c) / 100) for u, c in zip(people, cents + [-sum(cents)])])
+        left = {r["user_id"]: r["balance"] for r in rows}
+        out = suggest_repayments(rows)
+        for s in out:
+            assert s["amount"] > 0 and s["payer_id"] != s["payee_id"]
+            left[s["payer_id"]] += s["amount"]
+            left[s["payee_id"]] -= s["amount"]
+        assert all(v == 0 for v in left.values())                       # everyone ends at 0
+        assert len(out) <= max(sum(1 for r in rows if r["balance"] != 0) - 1, 0)
 
 
 # ── the database agrees (rules R1 and R2 at COMMIT) ─────────────────────────

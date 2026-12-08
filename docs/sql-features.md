@@ -13,8 +13,9 @@ Even where the code builds SQL in Python, write the full statement here.
 | 1 | Create a group | `POST /api/groups` | Done |
 | 2 | Add an expense (original mode, with debts) | `POST /api/groups/{id}/expenses` | Done |
 | 3 | Repay debts (with allocations) | `POST /api/groups/{id}/repayments` | Done |
-| 4 | View balances in base currency | `GET /api/groups/{id}/balances` | TODO |
+| 4 | View balances (per currency; base-currency total later, D4) | `GET /api/groups/{id}/balances` | Done |
 | 5 | Move a debt to another group | `POST /api/transfers` | TODO |
+| 6 | Settlement suggestions | `GET /api/groups/{id}/suggestions` | Done |
 
 ### 1. Create a group
 
@@ -79,6 +80,39 @@ COMMIT;
 ```
 
 Result: the debts' status in `v_debt_status` changes to partial or settled. If another client pays the same debt at the same moment, it waits for this transaction and is then rejected.
+
+### 4. View balances (decision D2)
+
+```sql
+-- membership check as in feature 3, then:
+SELECT user_id, currency, balance FROM v_member_balances
+WHERE group_id = $group AND balance <> 0
+ORDER BY currency, balance DESC, user_id;
+```
+
+`v_member_balances` (`db/constraints.sql`) sums, per member and currency: what is still unpaid on debts
+(`v_debt_status.remaining`: + for the creditor, − for the debtor), plus the raw amounts of records from
+simplified mode (expenses without debts, repayments without allocations, exchanges). A debt paid in
+another currency therefore no longer shows in the balances. No rows are written.
+
+### 6. Settlement suggestions (decision D3)
+
+Original mode: one row per (debtor → creditor, currency) with the debts to allocate, oldest first.
+
+```sql
+SELECT v.debtor_id AS payer_id, v.creditor_id AS payee_id, v.currency,
+       SUM(v.remaining) AS amount,
+       array_agg(v.debt_id ORDER BY e.expense_date, v.debt_id) AS debt_ids
+FROM v_debt_status v JOIN expenses e ON e.expense_id = v.expense_id
+WHERE v.group_id = $group AND v.remaining > 0
+GROUP BY v.debtor_id, v.creditor_id, v.currency
+ORDER BY v.currency, payee_id, payer_id;
+```
+
+Simplified mode: the balances query of feature 4, then `services/settlement.suggest_repayments` matches,
+per currency, the member who owes most with the member who is owed most until everyone is at 0
+(at most n − 1 payments for n members with a balance). The client can turn a suggestion into a
+repayment (feature 3) with one click.
 
 ## Analysis queries
 

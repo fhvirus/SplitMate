@@ -4,8 +4,9 @@ DB115-1 Final Project: a multi-currency group expense-splitting system (多幣�
 
 Users create or join groups and record shared expenses, repayments and currency exchanges. They then view who owes whom, either as **original debts** (原始債權) or as **simplified net balances** (簡化淨額).
 
-> **Status (2026-12-08):** database, login/register, groups (create, join, leave), expenses and repayments work in the API, with tests.
-> Balances, suggestions, exchanges, transfers and operator features are next; endpoints not built yet return **HTTP 501 `TODO: …`**.
+> **Status (2026-12-09):** database, login/register, groups (create, join, leave), expenses, repayments, balances, debts and
+> settlement suggestions work in the API, with tests. Mode switch, history, exchanges, transfers, "my records" and operator
+> features are next; endpoints not built yet return **HTTP 501 `TODO: …`**.
 > The web app has login and groups only so far. Full list: [TODO](#todo).
 
 ## Documentation
@@ -128,7 +129,7 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 - [x] Expenses: create / list / detail / edit (optimistic lock → 409, D1) / soft delete, debt generation (`routers/expenses.py`, `tests/test_expenses.py`)
 - [x] Repayments: create with allocations (original) / plain (simplified), list, detail, edit (409), soft delete (`routers/repayments.py`, `tests/test_repayments.py`)
 - [ ] Exchanges (simplified mode; D4: later)
-- [ ] Balances (per currency, from debts as in D2) + debt list + settlement suggestions (per currency, D3)
+- [x] Balances (per currency, D2) + debt list (`?status=open|unpaid|partial|settled`) + settlement suggestions (per currency, D3) (`routers/balances.py`, `tests/test_balances.py`)
 - [x] Balance view for D2: `v_member_balances` (unpaid debts + simplified-mode records)
 - [ ] Later (D3/D4): exchange endpoints; FX cross rates via EUR (`services/fx.py`); base-currency total on balances; suggestions + visualization in base currency
 - [ ] Cross-group debt transfer
@@ -137,7 +138,7 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 - [ ] Write `audit_logs` in the same transaction as each change (`services/audit.py`): groups, expenses and repayments do; exchanges, transfers and operator actions will
   - Fixed: `write_audit` now stores dates and Decimal amounts as strings, so `summary=body.model_dump()` is safe (audit 2026-12-08).
 - [x] `services/settlement.py`: `compute_splits` (per-currency decimals, input checks → 422), `generate_debts` + tests
-- [ ] `services/settlement.py`: `suggest_repayments`
+- [x] `services/settlement.py`: `suggest_repayments` (shares the greedy matching with `generate_debts`)
 
 ### Security (audit 2026-12-08)
 - [ ] **Publish ports to this laptop only.** `docker-compose.yml` publishes Postgres (5432) and the web app (5173) on every network interface (`0.0.0.0`).
@@ -254,11 +255,11 @@ SplitMate/
 │       │   ├── repayments.py   # done
 │       │   ├── exchanges.py    # TODO
 │       │   ├── transfers.py    # TODO
-│       │   ├── balances.py     # TODO
+│       │   ├── balances.py     # balances, debts, suggestions done; /me/records TODO
 │       │   └── admin.py        # TODO (operator only)
 │       └── services/
 │           ├── audit.py        # write_audit() — done
-│           ├── settlement.py   # compute_splits, generate_debts done; suggest_repayments TODO
+│           ├── settlement.py   # compute_splits, generate_debts, suggest_repayments
 │           └── fx.py           # latest_rate() — done
 ├── frontend/                   # React + Vite
 │   ├── Dockerfile              # dev image: deps only, src/ is mounted

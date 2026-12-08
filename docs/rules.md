@@ -114,8 +114,10 @@ Tests run against a **fresh database `splitmate_test`** built from `db/*.sql` on
 |---|---|---|---|
 | Debt status (unpaid / partial / settled) is computed from repayments, never stored | DB view `v_debt_status` | SQL `view: debt 1 settled …`, `view: 20 of 50 paid -> partial, remaining 30; deleted expense hidden` | ✅ |
 | Deleted expenses and deleted repayments don't count | DB views (filter `is_deleted`) | same view tests | ✅ |
-| **D2** Balances come from unpaid debts (original mode, and pre-switch records in simplified mode) | New view (planned) | — | ⏳ |
-| **D3** Suggestions per currency | Backend `services/settlement.suggest_repayments` | — | ⏳ |
+| **D2** Balances come from unpaid debts (original mode, and pre-switch records in simplified mode), plus raw amounts of simplified-mode records; a cross-currency repayment counts as the amount it settles (M1) | DB view `v_member_balances`; `GET /groups/{id}/balances` | `test_balances.py`: `test_original_mode`, `test_simplified_mode_per_currency`, `test_after_switch_old_debts_and_new_records_add_up` | ✅ |
+| **D3** Suggestions per currency. Original mode: what's unpaid per (debtor → creditor, currency), with the debt ids oldest first. Simplified mode: largest debtor pays largest creditor until everyone is at 0 (at most n−1 payments) | Backend `routers/balances.settlement_suggestions`, `services/settlement.suggest_repayments` | same API tests; `test_suggestions_*` in `test_settlement.py` (incl. 300 random cases) | ✅ |
+| Debt list filter: `status` = open / unpaid / partial / settled; anything else is 422 | Backend `routers/balances.group_debts` | `test_original_mode`, `test_settled_group_is_empty_and_bad_status_is_422` | ✅ |
+| Only current members see balances, debts and suggestions (404 otherwise) | Backend `require_member` | `test_balances.py::test_non_member_gets_404` | ✅ |
 
 ## 6. Change history, concurrency, transfers (proposal 1.2.3, 1.2.4)
 
