@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, field_validator
 # Limits match the DB columns, so too-large input is a 422, not a DB error (500).
 Money = Annotated[Decimal, Field(gt=0, lt=Decimal("1e12"))]   # NUMERIC(14,2); sent/returned as strings
 Weight = Annotated[Decimal, Field(gt=0, lt=Decimal("1e6"))]   # NUMERIC(10,4)
-UserId = Annotated[int, Field(ge=1, le=2**63 - 1)]            # BIGINT
+Id = Annotated[int, Field(ge=1, le=2**63 - 1)]                # BIGINT id (user, debt, …)
 CurrencyCode = str
 
 
@@ -117,12 +117,12 @@ class GroupOut(BaseModel):
 
 # ── expenses ──
 class PayerIn(BaseModel):
-    user_id: UserId
+    user_id: Id
     paid_amount: Money
 
 
 class SplitIn(BaseModel):
-    user_id: UserId
+    user_id: Id
     owed_amount: Money | None = None  # required for 'exact'
     weight: Weight | None = None      # required for 'ratio'
 
@@ -192,14 +192,14 @@ class ExpenseDetailOut(ExpenseOut):
 
 # ── repayments / exchanges / transfers ──
 class AllocationIn(BaseModel):
-    debt_id: UserId        # BIGINT, same range as user ids
+    debt_id: Id
     paid_amount: Money     # in the repayment's currency
     applied_amount: Money  # in the debt's currency (rate = applied / paid)
 
 
 class RepaymentIn(BaseModel):
-    payer_id: UserId
-    payee_id: UserId
+    payer_id: Id
+    payee_id: Id
     currency: CurrencyCode
     amount: Money
     repayment_date: date

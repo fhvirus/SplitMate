@@ -223,10 +223,12 @@ def test_pre_switch_expense_only_non_money_edits(client, db, trio):
 
 def test_edit_keeps_a_member_who_left_unless_people_change(client, trio):
     t = trio()
-    e = create(client, t).json()
-    client.delete(f"/api/groups/{t['group']}/members/me", headers=t["c"]["headers"])
+    a, c = t["a"]["user_id"], t["c"]["user_id"]
+    payers = [{"user_id": a, "paid_amount": "200"}, {"user_id": c, "paid_amount": "100"}]  # carol pays her share: balance 0
+    e = create(client, t, payers=payers).json()
+    assert client.delete(f"/api/groups/{t['group']}/members/me", headers=t["c"]["headers"]).status_code == 204
     url, h = f"/api/expenses/{e['expense_id']}", t["a"]["headers"]
-    assert client.put(url, headers=h, json={**body(t), "title": "Still fine", "version": 1}).status_code == 200
+    assert client.put(url, headers=h, json={**body(t, payers=payers), "title": "Still fine", "version": 1}).status_code == 200
     money = client.put(url, headers=h, json={**body(t, amount="600"), "version": 2})
     assert money.status_code == 422 and "not a current member" in money.json()["detail"]   # R3 / D5
 

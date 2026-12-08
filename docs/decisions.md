@@ -42,8 +42,7 @@ How a record is classified:
 - Expenses where the only payer is also the only splitter have no debts, but their net is 0 either way.
 
 Consequences:
-- `v_member_balances` (raw records only) is not used as-is for the balances page. A new view
-  will implement the table above. TODO.
+- `v_member_balances` implements the table above (`db/constraints.sql`).
 - Once a group is in simplified mode, its old original-mode expenses can only get **non-money**
   edits (as in D1). Their debts can't be regenerated, because R5 blocks new `debt_items` in a
   simplified group.
@@ -73,4 +72,16 @@ conversion between currencies.
 - **Members who have left can't be added to new records** (rule R3). Their old records stay.
   This also means that changing the payers or splits of an expense that includes someone who has left fails,
   because the payers and splits are inserted again and R3 checks every insert.
+  For a repayment, R3 runs only when the payer or payee changes, so its date, notes and amounts can still be edited
+  after one of them has left.
 - **An expense with repayments can't be deleted** (rule R8). Delete the repayments first.
+
+## D6. Leaving needs a zero balance (2026-12-08)
+
+**Decision:** a member can leave a group only when their balance (D2, `v_member_balances`) is 0 in
+every currency: they owe nothing and are owed nothing. Rule R11, DB trigger `leave_needs_zero_balance`.
+
+**Why:** R3 stops a member who left from being on new records, including repayments. Someone who
+left with a debt could never repay it (and nobody could repay one owed to them) without re-joining.
+This narrows the proposal's 「退出群組不會刪除既有紀錄或未結清餘額」: records still stay, but
+unsettled balances must be settled first.

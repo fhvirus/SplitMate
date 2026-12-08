@@ -19,6 +19,7 @@
 --   R9  debt transfer: one repayment in source + one expense in target,
 --       with the right people on each side; deleted only together    (deferred)
 --   R10 updated_at / version bumped on every update (optimistic locking)
+--   R11 a member can leave only with a zero balance in every currency
 
 BEGIN;
 
@@ -27,16 +28,21 @@ BEGIN;
 CREATE FUNCTION assert_member(p_group UUID, p_user BIGINT) RETURNS void
 LANGUAGE plpgsql AS $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM group_members
-                   WHERE group_id = p_group AND user_id = p_user AND left_at IS NULL) THEN
+    -- FOR SHARE: a concurrent leave waits for us, or we wait for it and then
+    -- see left_at set. A plain read would let both commit.
+    PERFORM 1 FROM group_members
+    WHERE group_id = p_group AND user_id = p_user AND left_at IS NULL FOR SHARE;
+    IF NOT FOUND THEN
         RAISE EXCEPTION 'user % is not a current member of group %', p_user, p_group
               USING ERRCODE = 'check_violation';
     END IF;
 END $$;
 
+-- FOR SHARE: a concurrent mode switch waits for us, or we wait for it and then
+-- see the new mode (R4/R5). Not STABLE: Postgres forbids row locks there.
 CREATE FUNCTION group_mode(p_group UUID) RETURNS VARCHAR
-LANGUAGE sql STABLE AS $$
-    SELECT settlement_mode FROM groups WHERE group_id = p_group
+LANGUAGE sql AS $$
+    SELECT settlement_mode FROM groups WHERE group_id = p_group FOR SHARE
 $$;
 
 -- ─────────────────────────── R1 + R2: expense totals & debts ────────────────
@@ -127,6 +133,12 @@ CREATE TRIGGER splitter_is_member BEFORE INSERT OR UPDATE OF user_id ON expense_
 CREATE FUNCTION trg_member_repayment() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+    -- UPDATE OF fires even when the columns are only re-set to the same values
+    -- (e.g. a notes edit); a member who has since left must not block that.
+    IF TG_OP = 'UPDATE' AND (NEW.group_id, NEW.payer_id, NEW.payee_id)
+                            IS NOT DISTINCT FROM (OLD.group_id, OLD.payer_id, OLD.payee_id) THEN
+        RETURN NEW;
+    END IF;
     PERFORM assert_member(NEW.group_id, NEW.payer_id);
     PERFORM assert_member(NEW.group_id, NEW.payee_id);
     RETURN NEW;
@@ -172,6 +184,10 @@ CREATE TRIGGER debt_original_only BEFORE INSERT ON debt_items
 CREATE FUNCTION trg_exchange_checks() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+    IF TG_OP = 'UPDATE' AND (NEW.group_id, NEW.user_a_id, NEW.user_b_id)
+                            IS NOT DISTINCT FROM (OLD.group_id, OLD.user_a_id, OLD.user_b_id) THEN
+        RETURN NEW;  -- same as trg_member_repayment
+    END IF;
     IF group_mode(NEW.group_id) <> 'simplified' THEN
         RAISE EXCEPTION 'exchanges are only allowed in simplified-mode groups'
               USING ERRCODE = 'check_violation';
@@ -430,28 +446,42 @@ SELECT d.debt_id,
             ELSE 'settled' END                       AS status
 FROM debt_items d
 JOIN expenses e ON e.expense_id = d.expense_id AND NOT e.is_deleted
-LEFT JOIN (
-    SELECT a.debt_id, SUM(a.applied_amount) AS settled
+-- LATERAL: sums only this debt's allocations (index idx_allocations_debt).
+-- A GROUP BY subquery would sum every allocation in the database first.
+LEFT JOIN LATERAL (
+    SELECT SUM(a.applied_amount) AS settled
     FROM repayment_allocations a
     JOIN repayments r ON r.repayment_id = a.repayment_id AND NOT r.is_deleted
-    GROUP BY a.debt_id
-) s ON s.debt_id = d.debt_id;
+    WHERE a.debt_id = d.debt_id
+) s ON TRUE;
 
--- Net balance per member per currency. Positive = the group owes this user.
--- Used directly in simplified mode; works for any group since it is built
--- from the raw records.
+-- Net balance per member per currency (decision D2, docs/decisions.md).
+-- Positive = the group owes this user.
+--   * records from original mode count through their debts: what is still
+--     unpaid (so a cross-currency repayment that settles a debt clears it, M1);
+--   * records from simplified mode (expenses without debts, repayments without
+--     allocations, exchanges) count with their raw amounts.
+-- An expense without debts in original mode nets to 0 per person, so it adds nothing.
 CREATE VIEW v_member_balances AS
 SELECT group_id, user_id, currency, SUM(delta) AS balance
 FROM (
-    SELECT e.group_id, p.user_id, e.currency,  p.paid_amount AS delta
-    FROM expense_payers p JOIN expenses e USING (expense_id) WHERE NOT e.is_deleted
+    SELECT group_id, creditor_id AS user_id, currency,  remaining AS delta FROM v_debt_status WHERE remaining > 0
+    UNION ALL
+    SELECT group_id, debtor_id, currency, -remaining FROM v_debt_status WHERE remaining > 0
+    UNION ALL
+    SELECT e.group_id, p.user_id, e.currency,  p.paid_amount
+    FROM expense_payers p JOIN expenses e USING (expense_id)
+    WHERE NOT e.is_deleted AND NOT EXISTS (SELECT 1 FROM debt_items d WHERE d.expense_id = e.expense_id)
     UNION ALL
     SELECT e.group_id, s.user_id, e.currency, -s.owed_amount
-    FROM expense_splits s JOIN expenses e USING (expense_id) WHERE NOT e.is_deleted
+    FROM expense_splits s JOIN expenses e USING (expense_id)
+    WHERE NOT e.is_deleted AND NOT EXISTS (SELECT 1 FROM debt_items d WHERE d.expense_id = e.expense_id)
     UNION ALL
-    SELECT group_id, payer_id, currency,  amount FROM repayments WHERE NOT is_deleted
+    SELECT group_id, payer_id, currency,  amount FROM repayments r
+    WHERE NOT is_deleted AND NOT EXISTS (SELECT 1 FROM repayment_allocations a WHERE a.repayment_id = r.repayment_id)
     UNION ALL
-    SELECT group_id, payee_id, currency, -amount FROM repayments WHERE NOT is_deleted
+    SELECT group_id, payee_id, currency, -amount FROM repayments r
+    WHERE NOT is_deleted AND NOT EXISTS (SELECT 1 FROM repayment_allocations a WHERE a.repayment_id = r.repayment_id)
     UNION ALL
     SELECT group_id, user_a_id, from_currency,  from_amount FROM exchanges WHERE NOT is_deleted
     UNION ALL
@@ -462,5 +492,31 @@ FROM (
     SELECT group_id, user_b_id, to_currency,    to_amount   FROM exchanges WHERE NOT is_deleted
 ) x
 GROUP BY group_id, user_id, currency;
+
+-- ─────────────────────────── R11: leave only when settled ───────────────────
+-- A member who left can't be on new records (R3), so they could never settle
+-- up afterwards. Runs after the row is locked: a running save that involves
+-- this member (R3 holds FOR SHARE on the row) finishes first and is counted.
+-- shortcut: soft-deleting an expense doesn't lock its members' rows, so a
+-- leave at that exact moment can miss the change; lock them there if it matters.
+CREATE FUNCTION trg_leave_needs_zero_balance() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+    b RECORD;
+BEGIN
+    IF OLD.left_at IS NULL AND NEW.left_at IS NOT NULL THEN
+        SELECT currency, balance INTO b FROM v_member_balances
+        WHERE group_id = NEW.group_id AND user_id = NEW.user_id AND balance <> 0
+        ORDER BY currency LIMIT 1;
+        IF FOUND THEN
+            RAISE EXCEPTION 'You still have an unsettled balance (% %) in this group. Settle up before leaving.',
+                  b.currency, b.balance USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER leave_needs_zero_balance BEFORE UPDATE OF left_at ON group_members
+    FOR EACH ROW EXECUTE FUNCTION trg_leave_needs_zero_balance();
 
 COMMIT;

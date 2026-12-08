@@ -56,7 +56,7 @@ Click a group to open it. The page shows its members and its **Group ID**.
 
 **Join a group:** ask a member for the Group ID, paste it under **Join a group** on My groups, and click **Join**. No approval is needed.
 
-**Leave a group:** on the group's page, click **Leave group**. Your past records and balances stay in the group, but you can't be added to new ones. You can re-join later with the Group ID.
+**Leave a group:** on the group's page, click **Leave group**. You can only leave when you're settled up: you owe nothing and nobody owes you, in every currency. Your past records stay in the group, but you can't be added to new ones. You can re-join later with the Group ID.
 
 ## 4. Expenses, repayments, balances *(API only for now)*
 

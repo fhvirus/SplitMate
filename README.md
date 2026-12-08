@@ -90,6 +90,7 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 ### Decisions (team)
 - [ ] Keep `expenses.amount` (controlled redundancy) or drop it
 - [ ] Exchange always needs 2 people (proposal said 「至多兩位」)
+- [x] Leaving needs a zero balance in every currency (R11), D6
 - [x] Block deleting an expense that already has repayments: kept (R8). See [`docs/decisions.md`](docs/decisions.md) D5
 - [x] Members who left can't be added to new records: kept (R3), D5
 - [x] Editing an expense that has repayments: only non-money fields (title, date, category, notes), D1
@@ -98,11 +99,13 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 
 ### Database (PostgreSQL)
 - [x] Schema: 15 tables (`db/schema.sql`)
-- [x] Consistency rules R1–R10 + tests (`db/constraints.sql`, `db/tests/`)
+- [x] Consistency rules R1–R11 + tests (`db/constraints.sql`, `db/tests/`)
 - [x] Revised proposal + ERD synced with schema
 - [x] Reference data seed: 12 currencies, 12 categories (`db/seed/reference_data.sql`)
 - [ ] Real ECB daily exchange rates (`db/seed/load_rates.py`)
 - [ ] Data generator (`db/seed/`): realistic users/groups/expenses, ≥1M rows in `expenses`
+  - Commit every ~10k expenses: the R1/R2 checks queue in memory until COMMIT (~9 per 4-person expense).
+    Measured ~1.8 ms per expense through the triggers → ~30 min for 1M. Use `PG_MEM_LIMIT=2g` if Postgres exits with 137.
 - [x] Baseline FK indexes (`db/indexes.sql`)
 - [ ] Query-specific indexes + `EXPLAIN ANALYZE` before/after → `docs/performance.md`
 - [ ] Optimize the slowest query (compare ≥2 SQL versions)
@@ -121,12 +124,12 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 - [x] Groups: list, create, detail, members
 - [x] Groups: join, leave (+ demo seed: demo, alice, bob, carol in "Demo group")
 - [ ] Groups: switch settlement mode, history
-- [x] Tests: `docker compose exec backend pytest` (138 tests: 43 DB rule cases, API, settlement, concurrency); every rule mapped in `docs/rules.md`
+- [x] Tests: `docker compose exec backend pytest` (DB rule cases, API, settlement, concurrency); every rule mapped in `docs/rules.md`
 - [x] Expenses: create / list / detail / edit (optimistic lock → 409, D1) / soft delete, debt generation (`routers/expenses.py`, `tests/test_expenses.py`)
 - [x] Repayments: create with allocations (original) / plain (simplified), list, detail, edit (409), soft delete (`routers/repayments.py`, `tests/test_repayments.py`)
 - [ ] Exchanges (simplified mode; D4: later)
 - [ ] Balances (per currency, from debts as in D2) + debt list + settlement suggestions (per currency, D3)
-- [ ] Balance view for D2 (replaces raw `v_member_balances` on the balances page)
+- [x] Balance view for D2: `v_member_balances` (unpaid debts + simplified-mode records)
 - [ ] Later (D3/D4): exchange endpoints; FX cross rates via EUR (`services/fx.py`); base-currency total on balances; suggestions + visualization in base currency
 - [ ] Cross-group debt transfer
 - [ ] My records across groups
@@ -169,6 +172,12 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 - [ ] ≤100-word summary, 1 screenshot, slides PDF
 - [ ] README install steps tested on a clean machine (TA install problems cost up to 10 points)
 - [ ] Laptop ready for the 12/16 live demo; rehearse normalization / index / concurrency questions
+
+### Minor (do if time allows)
+- [ ] Ratio weights: reject more than 4 decimals (`schemas.Weight`, `decimal_places=4`). Today `1.23456` is stored
+  rounded to `1.2346`; re-sending the original form then looks like a money edit (wrong 409 on an expense with repayments).
+- [ ] Soft-deleting an expense doesn't lock its members' rows, so a leave at that exact moment can miss the
+  change in balance (`shortcut:` note in `db/constraints.sql`, R11).
 
 ### After the deadline
 - [ ] Peer feedback by 12/30: ≥10 other groups (≥50 chars each), every teammate (≥20 chars each)
@@ -298,7 +307,7 @@ conn.execute(f"SELECT * FROM users WHERE email = '{email}'")            # NEVER:
 | Settlement | `repayments`, `repayment_allocations`, `exchanges`, `debt_transfers` |
 | History | `audit_logs` |
 
-Derived (never stored): `v_debt_status` (unpaid / partial / settled) and `v_member_balances` (net per member per currency).
+Derived (never stored): `v_debt_status` (unpaid / partial / settled) and `v_member_balances` (net per member per currency, decision D2).
 
 **Accounting consistency** is enforced in the DB by triggers R1–R10 in [`db/constraints.sql`](db/constraints.sql). Check them with:
 

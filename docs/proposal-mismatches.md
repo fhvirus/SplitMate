@@ -8,8 +8,9 @@ from it, so the final report can describe the system as built. Decisions are in
 
 | # | Proposal says | Repo does | Status |
 |---|---|---|---|
-| M1 | A cross-currency repayment clears the debt (1.2.2), and balances are shown per currency (1.2.3) | `v_member_balances` sums raw records, so after 3 USD clears a 100 TWD debt the debtor shows −100 TWD / +3 USD while `v_debt_status` says "settled" | Decided: D2 (balances from unpaid debts). New view TODO |
-| M2 | Switching to simplified mode computes net balances from unpaid debts (2.2) | `v_member_balances` uses raw records, not unpaid debts | Decided: D2 |
+| M1 | A cross-currency repayment clears the debt (1.2.2), and balances are shown per currency (1.2.3) | `v_member_balances` sums raw records, so after 3 USD clears a 100 TWD debt the debtor shows −100 TWD / +3 USD while `v_debt_status` says "settled" | Fixed: `v_member_balances` follows D2 (balances from unpaid debts) |
+| M2 | Switching to simplified mode computes net balances from unpaid debts (2.2) | `v_member_balances` uses raw records, not unpaid debts | Fixed: `v_member_balances` follows D2 |
+| M8 | Leaving keeps unsettled balances (1.2.1) | A member can leave only with a zero balance (R11), because R3 would stop them from ever settling | Decided: D6 |
 | M3 | Only **deleting** an expense with repayments is blocked (1.2.4) | Editing its amounts is also impossible: `repayment_allocations.debt_id` is `ON DELETE RESTRICT`, so its debts can't be replaced | Decided: D1 (only non-money fields editable) |
 | M4 | Members who leave keep their old records (1.2.1, 待討論) | R3 runs on every insert, so changing the payers/splits of an expense that includes a former member fails | Decided: D5 (kept, documented) |
 | M5 | Original-mode expenses keep their debts after the switch (1.2.1) | R5 blocks new `debt_items` in simplified groups, so pre-switch expenses can only get non-money edits after the switch | Follows from D1/D2 |

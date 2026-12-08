@@ -48,13 +48,16 @@ Tests run against a **fresh database `splitmate_test`** built from `db/*.sql` on
 | Only current members can see a group; others get 404, which doesn't reveal that the group exists | Backend `deps.require_member` | `test_non_member_cannot_see_group`, `test_leave_keeps_membership_row_and_history` | ✅ |
 | Anyone can join any group by its id, with no invitation or approval | Backend `routers/groups.join_group` | `test_join_by_id_without_approval`, `test_join_unknown_group` | ✅ |
 | Joining twice changes nothing (no second history entry) | Backend `join_group` (`ON CONFLICT … WHERE left_at IS NOT NULL`) | `test_join_twice_changes_nothing` | ✅ |
-| Leaving keeps the member's records and balances. The membership row stays, with `left_at` set | Backend `routers/groups.leave_group` (no delete) | `test_leave_keeps_membership_row_and_history` | ✅ |
+| Leaving keeps the member's records. The membership row stays, with `left_at` set | Backend `routers/groups.leave_group` (no delete) | `test_leave_keeps_membership_row_and_history` | ✅ |
+| **R11** A member can leave only when their balance is 0 in every currency (D6), owed or owing. Otherwise 422 "unsettled balance" | DB trigger `leave_needs_zero_balance` (reads `v_member_balances`) | `test_leave_needs_a_zero_balance_original_mode` (incl. a cross-currency repayment), `…_simplified_mode`, race `test_add_first_then_leave_is_rejected` | ✅ |
 | Re-joining reopens the membership: `left_at` is cleared and `joined_at` restarts; the earlier period stays in the history | Backend `join_group` | `test_rejoin_after_leaving` | ✅ |
 | `left_at ≥ joined_at` | DB CHECK | SQL `CHECK left_at before joined_at` | ✅ |
 | All members have the same permissions (no admin role inside a group) | By design: endpoints only check membership (`require_member`) | — (no role column exists) | 🟡 |
 | **R3** Payers, splitters, repayment parties and exchange parties must be **current** members. Members who left can't be added to new records (D5) | DB triggers `payer_is_member`, `splitter_is_member`, `repayment_parties_are_members`, `exchange_checks` | SQL `R3 non-member (dave) as splitter`, `R3 non-member (dave) as payer`, `R3 member who left (carol) as splitter`, `R3 member who left (carol) as repayment payer`, `R3 non-member (carol) in an exchange` | ✅ |
 | **R4** The mode can only go original → simplified, never back | DB trigger `group_mode_one_way` | SQL `R4 simplified -> original` | ✅ |
 | **R4** The switch time is recorded in `mode_switched_at` | DB trigger `group_mode_one_way` | SQL `R4 original -> simplified sets mode_switched_at` | ✅ |
+| **R3/R4/R5** hold when two requests run at the same moment: the checks lock what they read (`FOR SHARE` on the membership row and on the group row), so a leave or a mode switch waits for a running save, or the save waits and then sees the change | DB functions `assert_member`, `group_mode` | `test_leave_first_then_add_them_is_rejected`, `test_switch_first_then_add_debt_is_rejected` | ✅ |
+| R3 only checks people when they change: editing the date or notes of a repayment (or exchange) works after someone in it has left | DB `trg_member_repayment`, `trg_exchange_checks` (return early when the people are unchanged) | `test_notes_edit_after_payer_left` | ✅ |
 | Switch-mode endpoint | Backend `PATCH /groups/{id}/settlement-mode` | — | ⏳ |
 
 ## 3. Expenses (proposal 1.2.2)
@@ -73,7 +76,7 @@ Tests run against a **fresh database `splitmate_test`** built from `db/*.sql` on
 | A non-money edit leaves payers, splits and debts untouched (so it works even if someone in them has left; changing the people re-checks R3) | Backend `update_expense` (money compared first) | `test_edit_non_money_fields_keeps_debts`, `test_edit_keeps_a_member_who_left_unless_people_change` | ✅ |
 | Payers: at least one, nobody twice, amounts in the currency's decimals, total = expense amount | Backend `services/settlement.check_payers` (422) | `test_create_rejects_bad_input` | ✅ |
 | A currency or category must be active to be newly chosen (an old expense may keep a deactivated one) | Backend `routers/expenses._check_reference` (422) | `test_inactive_currency_can_not_be_chosen`, `test_create_rejects_bad_input` | ✅ |
-| Amounts < 10¹², weights < 10⁶, ids in BIGINT range (the column limits) | Backend `schemas.Money`, `Weight`, `UserId` (422 instead of a DB error 500) | `test_create_rejects_bad_input[…less than]` | ✅ |
+| Amounts < 10¹², weights < 10⁶, ids in BIGINT range (the column limits) | Backend `schemas.Money`, `Weight`, `Id` (422 instead of a DB error 500) | `test_create_rejects_bad_input[…less than]` | ✅ |
 | Only current members can read or change a group's expenses (404 otherwise) | Backend `require_member` / `_load_for_write` | `test_non_member_gets_404` | ✅ |
 | **R8** An expense with (non-deleted) repayments can't be deleted; once those repayments are deleted, it can | DB trigger `expense_delete_guard` | SQL `R8 soft-delete an expense that has repayments`, `R8 delete expense after its repayment is soft-deleted` | ✅ |
 | **R8 + R6 race** Deleting an expense while someone repays it: whichever locks first wins, the other is rejected | DB: `allocation_checks` reads the expense `FOR SHARE`; the delete's row lock makes the other wait | `test_delete_first_then_repay_is_rejected`, `test_repay_first_then_delete_is_rejected` | ✅ |

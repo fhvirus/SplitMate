@@ -46,6 +46,27 @@ def delete_expense(conn, d):
     conn.execute("UPDATE expenses SET is_deleted = TRUE WHERE expense_id = %s", (d["expense"],))
 
 
+def leave_bob(conn, d):
+    conn.execute("UPDATE group_members SET left_at = now() WHERE group_id = %s AND user_id = %s", (d["group"], d["bob"]))
+
+
+def switch_to_simplified(conn, d):
+    conn.execute("UPDATE groups SET settlement_mode = 'simplified' WHERE group_id = %s", (d["group"],))
+
+
+def add_expense_shared_with_bob(conn, d):
+    """Another 100 dinner paid by alice and shared with bob, with its debt (original mode)."""
+    eid = conn.execute(
+        """INSERT INTO expenses (group_id, title, expense_date, currency, amount, split_method, created_by)
+           VALUES (%s, 'Lunch', CURRENT_DATE, 'TWD', 100, 'equal', %s) RETURNING expense_id""", (d["group"], d["alice"]),
+    ).fetchone()[0]
+    conn.execute("INSERT INTO expense_payers VALUES (%s, %s, 100)", (eid, d["alice"]))
+    conn.execute("INSERT INTO expense_splits (expense_id, user_id, owed_amount) VALUES (%s, %s, 50), (%s, %s, 50)",
+                 (eid, d["alice"], eid, d["bob"]))
+    conn.execute("INSERT INTO debt_items (expense_id, creditor_id, debtor_id, amount) VALUES (%s, %s, %s, 50)",
+                 (eid, d["alice"], d["bob"]))
+
+
 def race(first, second, d):
     """`first` runs and holds its transaction open; `second` starts in another
     thread and must wait for it. Then `first` commits. Returns second's error."""
@@ -92,3 +113,24 @@ def test_two_repayments_of_the_same_debt_at_once(debt, db):
     assert isinstance(err, psycopg.errors.CheckViolation) and "already settled" in str(err)
     paid = db.execute("SELECT settled FROM v_debt_status WHERE debt_id = %s", (debt["debt"],)).fetchone()["settled"]
     assert paid == 50
+
+
+def test_leave_first_then_add_them_is_rejected(debt, db):
+    """R3: bob leaves while alice saves an expense shared with him. She waits, then sees he left."""
+    delete_expense(db, debt)  # bob's 50 debt goes away, so he may leave (R11)
+    err = race(leave_bob, add_expense_shared_with_bob, debt)
+    assert isinstance(err, psycopg.errors.CheckViolation) and "not a current member" in str(err)
+
+
+def test_switch_first_then_add_debt_is_rejected(debt):
+    """R5: the group switches to simplified while an expense with a debt is saved: no debt after the switch."""
+    err = race(switch_to_simplified, add_expense_shared_with_bob, debt)
+    assert isinstance(err, psycopg.errors.CheckViolation) and "only created in original-mode" in str(err)
+
+
+def test_add_first_then_leave_is_rejected(debt, db):
+    """R11: alice saves an expense shared with bob while he leaves. His leave waits,
+    then counts the new debt and is rejected."""
+    delete_expense(db, debt)
+    err = race(add_expense_shared_with_bob, leave_bob, debt)
+    assert isinstance(err, psycopg.errors.CheckViolation) and "unsettled balance" in str(err)

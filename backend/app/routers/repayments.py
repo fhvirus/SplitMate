@@ -108,7 +108,7 @@ def _check(conn: Connection, group: dict, body: RepaymentIn, old: dict | None) -
 
     debts = {d["debt_id"]: d for d in conn.execute(
         """
-        SELECT v.debt_id, v.creditor_id, v.debtor_id, v.currency, v.remaining, c.minor_unit
+        SELECT v.debt_id, v.creditor_id, v.debtor_id, v.currency, c.minor_unit
         FROM v_debt_status v JOIN currencies c ON c.code = v.currency
         WHERE v.group_id = %s AND v.debt_id = ANY(%s)
         """,
@@ -208,8 +208,7 @@ def update_repayment(repayment_id: int, body: RepaymentUpdateIn, user: CurrentUs
         # Remove the old allocations first, so the checks below see this
         # repayment's own payment as not yet made.
         conn.execute("DELETE FROM repayment_allocations WHERE repayment_id = %s", (repayment_id,))
-        group = conn.execute("SELECT * FROM groups WHERE group_id = %s", (old["group_id"],)).fetchone()
-        allocations = _check(conn, group, body, old)
+        allocations = _check(conn, old, body, old)
 
     conn.execute(
         """

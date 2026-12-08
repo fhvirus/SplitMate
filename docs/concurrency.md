@@ -10,6 +10,17 @@
 | Two clients edit the same expense | Lost update | Optimistic locking: the client sends the `version` it saw; the backend locks the row (`SELECT … FOR UPDATE`), compares the version, then `UPDATE … WHERE version = $v`. A mismatch or 0 rows → HTTP 409 "reload" | `routers/expenses.py`; tested in `test_expenses.py::test_stale_version_is_a_conflict` |
 | Cross-group transfer | Only one side written | Both sides in one transaction, rule R9 at COMMIT | `routers/transfers.py` (TODO) |
 
+Rule checks that read another table lock what they read, for the same reason as R6:
+
+| Race | Without a lock | With the lock (`db/constraints.sql`) | Test (`test_concurrency.py`) |
+|---|---|---|---|
+| Bob leaves while alice saves an expense shared with him | Both commit: bob is on a record made after he left (breaks R3) | `assert_member` reads the membership row `FOR SHARE`: the leave waits, or the save waits and then sees `left_at` | `test_leave_first_then_add_them_is_rejected` |
+| The group switches to simplified while an expense with debts is saved | Both commit: debts in a simplified group (breaks R5) | `group_mode` reads the group row `FOR SHARE`: the switch waits, or the save waits and sees the new mode | `test_switch_first_then_add_debt_is_rejected` |
+
+| Alice saves an expense shared with bob while he leaves | Bob leaves with a debt he can never repay (breaks R11) | The save holds `FOR SHARE` on bob's membership row (R3), so his leave waits; the R11 trigger then counts the new debt and rejects it | `test_add_first_then_leave_is_rejected` |
+
+Why the foreign key doesn't already do this: inserting an expense takes only `FOR KEY SHARE` on its group, and changing `settlement_mode` (not a key column) takes `FOR NO KEY UPDATE`; those two don't conflict.
+
 ## Demo script (≥2 clients)
 
 TODO: two browser windows, two users, same group:

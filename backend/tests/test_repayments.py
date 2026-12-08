@@ -212,3 +212,15 @@ def test_pre_switch_repayment_only_date_and_notes(client, db, trio):
     assert money.status_code == 409 and "simplified" in money.json()["detail"]
     ok = client.put(url, headers=h, json={**repayment(t, "b", "a", 100, [(d, 100, 100)], notes="old"), "version": 1})
     assert ok.status_code == 200
+
+
+def test_notes_edit_after_payer_left(client, trio):
+    """R3 is for new records: a notes edit must still work after the payer has left."""
+    t = trio()
+    e = expense(client, t, 300)
+    d = debt_of(e, t, "b")["debt_id"]
+    rep = post(client, t, repayment(t, "b", "a", 100, [(d, 100, 100)])).json()
+    assert client.delete(f"/api/groups/{t['group']}/members/me", headers=t["b"]["headers"]).status_code == 204
+    r = client.put(f"/api/repayments/{rep['repayment_id']}", headers=t["a"]["headers"],
+                   json={**repayment(t, "b", "a", 100, [(d, 100, 100)], notes="cash"), "version": 1})
+    assert r.status_code == 200, r.text

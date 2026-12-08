@@ -12,7 +12,7 @@ export function AuthProvider({ children }) {
     if (!getToken()) return;
     api("/auth/me")
       .then(setUser)
-      .catch(() => setToken(null))
+      .catch((e) => { if (e.status === 401) setToken(null); })  // keep it if the server is just restarting
       .finally(() => setLoading(false));
   }, []);
 

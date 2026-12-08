@@ -24,12 +24,12 @@ export default function GroupDetail() {
   }, [groupId]);
 
   async function leave() {
-    if (!window.confirm("Leave this group? Your records and balances stay; you can re-join with the Group ID.")) return;
+    if (!window.confirm("Leave this group? Your records stay; you can re-join with the Group ID.")) return;
     try {
       await api(`/groups/${groupId}/members/me`, { method: "DELETE" });
       navigate("/");
     } catch (err) {
-      setError(err.message);
+      window.alert(err.message);  // e.g. unsettled balance: stay on the page
     }
   }
 
