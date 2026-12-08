@@ -11,43 +11,48 @@ Users create or join groups and record shared expenses, repayments and currency 
 | Tool | Version | Check |
 |---|---|---|
 | [Docker Desktop](https://www.docker.com/products/docker-desktop/) | any recent; **must be running** | `docker info` |
-| Python | 3.12+ | `python3 --version` |
-| Node.js | 20+ | `node --version` |
 | Git | any | `git --version` |
 
-Free ports: `5432` (Postgres), `27017` (MongoDB), `8000` (API), `5173` (web app).
+Python and Node.js are **not** needed: the backend and frontend run in containers.
+Free ports: `5173` (web app) and `5432` (Postgres). MongoDB and the API are only reachable inside Docker.
 
 ## Quick Start
 
 ```bash
 git clone <this-repo-url> SplitMate
 cd SplitMate
-
-# 1. Databases (first start creates the schema and reference data)
-cp .env.example .env
-docker compose up -d
-
-# 2. Backend server (keeps running in this terminal)
-cd backend
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload
-```
-
-```bash
-# 3. Frontend server: open a NEW terminal tab (Cmd+T), go to the repo root,
-#    and leave the backend server running in the first one
-cd frontend
-npm install
-npm run dev
+docker compose up -d      # first run builds 2 small images (~1–2 min)
 ```
 
 Then:
 1. Open **http://localhost:5173**, register an account, and create a group.
-2. API docs: **http://localhost:8000/docs**
-3. Health check: `curl localhost:8000/api/health` → `{"postgres":"ok","mongo":"ok"}`
+2. API docs: **http://localhost:5173/docs**
+3. Health check: `curl localhost:5173/api/health` → `{"postgres":"ok","mongo":"ok"}`
 
-Problems? See [Setup details](#7-setup-details).
+**Editing code:** `backend/` and `frontend/src/` are mounted into the containers. Saving a file
+reloads the API (uvicorn `--reload`) or the page (Vite). Rebuild only after changing
+`requirements.txt` or `package.json`: `docker compose up -d --build`.
+
+| Task | Command |
+|---|---|
+| Logs | `docker compose logs -f backend` (or `frontend`, `postgres`) |
+| Stop / start | `docker compose stop` / `docker compose up -d` |
+| Reset the database (re-runs `db/*.sql`) | `docker compose down -v && docker compose up -d` |
+| SQL shell | `docker compose exec postgres psql -U splitmate -d splitmate` |
+| Consistency tests | `docker compose exec -T postgres psql -U splitmate -d splitmate < db/tests/consistency_test.sql` |
+
+**Local configuration:** the defaults need no `.env`. To change a setting on your machine only,
+create a `.env` in the repo root (git-ignored) with just the lines you need; `.env.example` lists them all.
+The most common one is the Postgres port, when a local Postgres already uses 5432:
+
+```bash
+echo "PG_PORT=5433" > .env      # then: docker compose up -d
+psql -h localhost -p 5433 -U splitmate splitmate   # password: splitmate
+```
+
+The backend always reaches Postgres inside Docker, so `PG_PORT` only changes the port published on your machine.
+
+New to the app? See the [user guide](docs/user-guide.md). Problems? See [Setup details](#7-setup-details).
 
 ---
 
@@ -60,8 +65,11 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 ### Decisions (team)
 - [ ] Keep `expenses.amount` (controlled redundancy) or drop it
 - [ ] Exchange always needs 2 people (proposal said 「至多兩位」)
-- [ ] Block deleting an expense that already has repayments
-- [ ] Members who left can't be added to new records
+- [x] Block deleting an expense that already has repayments: kept (R8). See [`docs/decisions.md`](docs/decisions.md) D5
+- [x] Members who left can't be added to new records: kept (R3), D5
+- [x] Editing an expense that has repayments: only non-money fields (title, date, category, notes), D1
+- [x] Balances come from unpaid debts (original mode, and pre-switch records in simplified mode), D2
+- [x] Settlement suggestions per currency for now, D3
 
 ### Database (PostgreSQL)
 - [x] Schema: 15 tables (`db/schema.sql`)
@@ -83,12 +91,15 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 
 ### Backend (FastAPI)
 - [x] Scaffold: `docker-compose.yml`, `.env.example`, `backend/app/` (db pool, config, main)
+- [x] Whole stack in Docker Compose with mounted source + hot reload, memory caps
 - [x] Auth: register, login, change password, JWT, role check (user / operator)
 - [x] Groups: list, create, detail, members
 - [ ] Groups: join, leave, switch settlement mode, history
 - [ ] Expenses: create / edit (optimistic lock → 409) / soft delete, debt generation
 - [ ] Repayments with allocations (original mode); repayments + exchanges (simplified mode)
-- [ ] Balances + settlement suggestions (both modes), FX estimate in base currency
+- [ ] Balances (per currency, from debts as in D2) + debt list + settlement suggestions (per currency, D3)
+- [ ] Balance view for D2 (replaces raw `v_member_balances` on the balances page)
+- [ ] Later (D3/D4): exchange endpoints; FX cross rates via EUR (`services/fx.py`); base-currency total on balances; suggestions + visualization in base currency
 - [ ] Cross-group debt transfer
 - [ ] My records across groups
 - [ ] Operator: currencies, rates, categories, suspend users, reports
@@ -133,7 +144,7 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 | NoSQL DB | MongoDB 7 | Behavior logs (page views, searches, API events) |
 | Backend | Python 3.12 + FastAPI + `psycopg` 3 (raw SQL, **no ORM**) | The report requires the SQL for each feature, so we write it directly |
 | Frontend | React + Vite | Separate client that calls the backend through a REST API |
-| Infra | Docker Compose (Postgres + Mongo) | TAs can start both DBs with one command |
+| Infra | Docker Compose (Postgres, Mongo, backend, frontend) | TAs start everything with one command; only Docker needed |
 
 ## 2. Architecture
 
@@ -162,8 +173,8 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 
 ```
 SplitMate/
-├── docker-compose.yml          # postgres + mongo; loads db/*.sql on first start
-├── .env.example                # copy to .env
+├── docker-compose.yml          # postgres, mongo, backend, frontend; loads db/*.sql on first start
+├── .env.example                # optional overrides (copy to .env)
 ├── db/
 │   ├── schema.sql              # CREATE TABLE ... (single source of truth)
 │   ├── constraints.sql         # consistency triggers R1–R10 + views
@@ -172,6 +183,7 @@ SplitMate/
 │   ├── tests/                  # consistency_test.sql
 │   └── backup/                 # pg_dump + mongodump for submission (TODO)
 ├── backend/
+│   ├── Dockerfile              # dev image: deps only, source is mounted
 │   ├── requirements.txt
 │   └── app/
 │       ├── main.py             # app, CORS, routers, DB-error → HTTP mapping, /api/health
@@ -196,12 +208,17 @@ SplitMate/
 │           ├── settlement.py   # compute_splits done; generate_debts, suggest_repayments TODO
 │           └── fx.py           # latest_rate() — done
 ├── frontend/                   # React + Vite
+│   ├── Dockerfile              # dev image: deps only, src/ is mounted
+│   ├── vite.config.js          # proxies /api and /docs to the backend
 │   └── src/
 │       ├── api.js              # fetch wrapper, adds JWT, ApiError (409 = conflict)
 │       ├── auth.jsx            # login state
 │       └── pages/              # Login, Register, Groups done; GroupDetail, Admin partly TODO
 └── docs/
     ├── schema-changes.md       # what changed since the proposal
+    ├── decisions.md            # team decisions after the revised proposal (D1–D5)
+    ├── proposal-mismatches.md  # where the repo differs from the revised proposal
+    ├── user-guide.md           # first-time user guide: start, register, log in, groups
     ├── sql-features.md         # ≥10 features with their SQL (report §4.2.3)
     ├── performance.md          # EXPLAIN ANALYZE before/after
     └── concurrency.md          # transactions and locks
@@ -240,7 +257,7 @@ Collection `activity_logs`, written by `backend/app/logging_mw.py`: one document
 
 ## 6. API sketch
 
-All endpoints are under `/api`. Interactive docs are at `http://localhost:8000/docs`.
+All endpoints are under `/api`. Interactive docs are at `http://localhost:5173/docs` (proxied to the backend).
 
 | Method | Path | Description |
 |---|---|---|
@@ -263,15 +280,20 @@ All endpoints are under `/api`. Interactive docs are at `http://localhost:8000/d
 
 ## 7. Setup details
 
-Commands are in [Quick Start](#quick-start). On the first `docker compose up`, Postgres runs `db/schema.sql`, `db/constraints.sql`, `db/indexes.sql` and `db/seed/reference_data.sql` in that order (see `docker-compose.yml`). Later starts reuse the existing data.
+Everything runs with Docker Compose (`docker-compose.yml`): `postgres`, `mongo`, `backend`, `frontend`.
+Only the web app (`5173`) and Postgres (`5432`) are published; the browser reaches the API through
+the Vite proxy (`/api`, `/docs`). On the first `docker compose up`, Postgres runs `db/schema.sql`,
+`db/constraints.sql`, `db/indexes.sql` and `db/seed/reference_data.sql` in that order. Later starts reuse the existing data.
 
-- **Next sessions:** `docker compose up -d`, then `source backend/.venv/bin/activate` before `uvicorn`. No reinstall needed.
+- **No `.env` needed.** Copy `.env.example` to `.env` only to change a default (ports, passwords, memory).
+- **Memory:** each container has a cap (Postgres 1 GB, Mongo 512 MB, backend 384 MB, frontend 512 MB). The stack uses ~300 MB when idle. For the 1M-row benchmark set `PG_MEM_LIMIT=2g` in `.env` if Postgres exits with code 137.
 - **Schema changed / start over:** `docker compose down -v && docker compose up -d` (wipes all data, reruns the init files).
 - **`Cannot connect to the Docker daemon`:** open Docker Desktop and wait until it says it's running.
+- **Port 5432 or 5173 already in use** (e.g. a local Postgres): set `PG_PORT=5433` or `WEB_PORT=5174` in `.env`.
+- **Code edits don't reload** (seen on Windows with the repo outside WSL2): set `WATCH_POLLING=1` in `.env`, then `docker compose up -d`.
 - **Health check says `"mongo":"down"`:** the app still works; activity logging is skipped until Mongo is back.
-- **Reset the database:** `docker compose down -v && docker compose up -d` (wipes all data, reruns the init files).
 - **Make someone an operator:** `docker compose exec postgres psql -U splitmate -d splitmate -c "UPDATE users SET role='operator' WHERE email='you@example.com'"`, then log in again.
-- **Port 5432 already in use** (a local Postgres): set `PG_PORT=5433` in `.env` and change the port in `DATABASE_URL` to match.
+- **Running the backend outside Docker** (optional): `cd backend && python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt`, set `DATABASE_URL=postgresql://splitmate:splitmate@localhost:5432/splitmate` and `MONGO_URL` (publish Mongo's port first), then `uvicorn app.main:app --reload`. `npm run dev` in `frontend/` proxies to `localhost:8000`.
 - `TODO`: `db/seed/generate.py` for the large demo data set.
 
 ### Restoring from backup

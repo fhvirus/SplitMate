@@ -1,13 +1,29 @@
-# Starts PostgreSQL + MongoDB. On the FIRST start (empty volume) Postgres runs
-# the files in /docker-entrypoint-initdb.d in name order, so the schema,
-# consistency rules, indexes and reference data load automatically.
+# The whole app: PostgreSQL + MongoDB + FastAPI backend + React frontend.
 #
-#   docker compose up -d        # start
-#   docker compose down -v      # stop AND wipe data (re-runs init on next start)
+#   docker compose up -d            # start everything (first run builds 2 small images)
+#   docker compose logs -f backend  # follow API logs
+#   docker compose down             # stop (data kept)
+#   docker compose down -v          # stop AND wipe data (re-runs db/*.sql on next start)
+#   docker compose up -d --build    # after changing requirements.txt or package.json
+#
+# Published to your machine (everything else stays on the internal network):
+#   http://localhost:5173        web app  (and /docs: API docs, via the Vite proxy)
+#   localhost:5432               PostgreSQL, for psql / DB tools / tests
+#
+# Source code is mounted, not copied: edits in backend/ and frontend/src/
+# reload automatically, no rebuild needed.
+#
+# Memory caps keep the stack around 2 GB at most. Raise PG_MEM_LIMIT for the
+# 1M-row benchmark if Postgres gets killed (exit code 137).
+#
+# On the FIRST start (empty volume) Postgres runs the files in
+# /docker-entrypoint-initdb.d in name order: schema, rules, indexes, reference data.
+
+name: splitmate
 
 services:
   postgres:
-    image: postgres:16
+    image: postgres:16-alpine
     environment:
       POSTGRES_DB: ${PG_DB:-splitmate}
       POSTGRES_USER: ${PG_USER:-splitmate}
@@ -24,13 +40,51 @@ services:
       test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-splitmate} -d ${PG_DB:-splitmate}"]
       interval: 5s
       retries: 10
+    mem_limit: ${PG_MEM_LIMIT:-1g}
+    cpus: 2
 
   mongo:
     image: mongo:7
-    ports:
-      - "${MONGO_PORT:-27017}:27017"
+    command: ["--wiredTigerCacheSizeGB", "0.25", "--quiet"]
     volumes:
       - mongodata:/data/db
+    mem_limit: 512m
+    cpus: 1
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql://${PG_USER:-splitmate}:${PG_PASSWORD:-splitmate}@postgres:5432/${PG_DB:-splitmate}
+      MONGO_URL: mongodb://mongo:27017
+      MONGO_DB: ${MONGO_DB:-splitmate}
+      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-720}
+      WATCHFILES_FORCE_POLLING: ${WATCH_POLLING:-}
+    volumes:
+      - ./backend:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongo:
+        condition: service_started
+    mem_limit: 384m
+    cpus: 1
+
+  frontend:
+    build: ./frontend
+    environment:
+      API_PROXY_TARGET: http://backend:8000
+      WATCH_POLLING: ${WATCH_POLLING:-}
+    ports:
+      - "${WEB_PORT:-5173}:5173"
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/index.html:/app/index.html:ro
+      - ./frontend/vite.config.js:/app/vite.config.js:ro
+    depends_on:
+      - backend
+    mem_limit: 512m
+    cpus: 1
 
 volumes:
   pgdata:

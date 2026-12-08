@@ -1,7 +1,9 @@
 // All calls to the backend go through here. The frontend only talks to the
 // API (client-server); it never touches the databases directly.
 
-const BASE = (import.meta.env.VITE_API_URL || "http://localhost:8000") + "/api";
+// Same origin by default: the Vite dev server proxies /api to the backend
+// (vite.config.js). Set VITE_API_URL only to call a backend elsewhere.
+const BASE = (import.meta.env.VITE_API_URL || "") + "/api";
 
 export class ApiError extends Error {
   constructor(status, detail) {
