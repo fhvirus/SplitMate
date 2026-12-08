@@ -97,7 +97,7 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 - [x] Groups: join, leave (+ demo seed: demo, alice, bob, carol in "Demo group")
 - [ ] Groups: switch settlement mode, history
 - [x] Tests: `docker compose exec backend pytest`. 37 DB rule cases + API tests; every rule mapped in `docs/rules.md`
-- [ ] Expenses: create / edit (optimistic lock → 409) / soft delete, debt generation
+- [x] Expenses: create / list / detail / edit (optimistic lock → 409, D1) / soft delete, debt generation (`routers/expenses.py`, `tests/test_expenses.py`)
 - [ ] Repayments with allocations (original mode); repayments + exchanges (simplified mode)
 - [ ] Balances (per currency, from debts as in D2) + debt list + settlement suggestions (per currency, D3)
 - [ ] Balance view for D2 (replaces raw `v_member_balances` on the balances page)
@@ -106,7 +106,7 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 - [ ] My records across groups
 - [ ] Operator: currencies, rates, categories, suspend users, reports
 - [ ] Write `audit_logs` in the same transaction as each change (`services/audit.py`; groups already do)
-  - ⚠ `summary=body.model_dump()` breaks on dates and money: `json.dumps` can't encode `date`/`Decimal`, so the request fails with HTTP 500 and nothing is saved. Use `body.model_dump(mode="json")`, or make `write_audit` encode with `json.dumps(..., default=str)` once for every caller (audit 2026-12-08).
+  - Fixed: `write_audit` now stores dates and Decimal amounts as strings, so `summary=body.model_dump()` is safe (audit 2026-12-08).
 - [x] `services/settlement.py`: `compute_splits` (per-currency decimals, input checks → 422), `generate_debts` + tests
 - [ ] `services/settlement.py`: `suggest_repayments`
 
@@ -287,6 +287,7 @@ Collection `activity_logs`, written by `backend/app/logging_mw.py`: one document
 ## 6. API sketch
 
 All endpoints are under `/api`. Interactive docs are at `http://localhost:5173/docs` (proxied to the backend).
+Money is sent and returned as **strings** (`"333.33"`) so no amount is ever rounded by floating point; numbers are accepted on input too.
 
 | Method | Path | Description |
 |---|---|---|

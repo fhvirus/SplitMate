@@ -85,6 +85,21 @@ def compute_splits(amount: Decimal, method: str, splits: list[dict], minor_unit:
     return parts
 
 
+def check_payers(amount: Decimal, payers: list[dict], minor_unit: int = 2) -> None:
+    """Payers: at least one, nobody twice, amounts in the currency's decimals,
+    and they add up to the expense amount (DB rule R1 checks it again)."""
+    if not payers:
+        raise SplitError("at least one person must pay")
+    users = [p["user_id"] for p in payers]
+    if len(set(users)) != len(users):
+        raise SplitError("each person can appear only once among the payers")
+    for p in payers:
+        check_precision(p["paid_amount"], minor_unit, "paid amount")
+    total = sum(Decimal(p["paid_amount"]) for p in payers)
+    if total != Decimal(amount):
+        raise SplitError(f"payers paid {total} in total, but the expense is {amount}")
+
+
 def generate_debts(payers: list[dict], splits: list[dict]) -> list[dict]:
     """Original mode: turn one expense into debt_items rows.
 

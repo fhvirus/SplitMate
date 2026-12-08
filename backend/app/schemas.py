@@ -3,12 +3,15 @@
 import re
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
 
-Money = Decimal  # sent as strings/numbers, stored as NUMERIC(14,2)
+# Limits match the DB columns, so too-large input is a 422, not a DB error (500).
+Money = Annotated[Decimal, Field(gt=0, lt=Decimal("1e12"))]   # NUMERIC(14,2); sent/returned as strings
+Weight = Annotated[Decimal, Field(gt=0, lt=Decimal("1e6"))]   # NUMERIC(10,4)
+UserId = Annotated[int, Field(ge=1, le=2**63 - 1)]            # BIGINT
 CurrencyCode = str
 
 
@@ -114,23 +117,23 @@ class GroupOut(BaseModel):
 
 # ── expenses ──
 class PayerIn(BaseModel):
-    user_id: int
-    paid_amount: Money = Field(gt=0)
+    user_id: UserId
+    paid_amount: Money
 
 
 class SplitIn(BaseModel):
-    user_id: int
-    owed_amount: Money | None = Field(default=None, gt=0)  # required for 'exact'
-    weight: Decimal | None = Field(default=None, gt=0)     # required for 'ratio'
+    user_id: UserId
+    owed_amount: Money | None = None  # required for 'exact'
+    weight: Weight | None = None      # required for 'ratio'
 
 
 class ExpenseIn(BaseModel):
     title: str = Field(min_length=1, max_length=50)
     expense_date: date
     currency: CurrencyCode
-    amount: Money = Field(gt=0)
+    amount: Money
     split_method: Literal["equal", "ratio", "exact"]
-    category_id: int | None = None
+    category_id: int | None = Field(default=None, ge=1, le=32767)  # SMALLINT
     notes: str | None = Field(default=None, max_length=255)
     payers: list[PayerIn] = Field(min_length=1)
     splits: list[SplitIn] = Field(min_length=1)
@@ -140,18 +143,65 @@ class ExpenseUpdateIn(ExpenseIn):
     version: int  # optimistic locking: the version the client last saw
 
 
+class PayerOut(BaseModel):
+    user_id: int
+    paid_amount: Decimal
+
+
+class SplitOut(BaseModel):
+    user_id: int
+    owed_amount: Decimal
+    weight: Decimal | None  # only for 'ratio'
+
+
+class DebtOut(BaseModel):
+    debt_id: int
+    creditor_id: int
+    debtor_id: int
+    amount: Decimal
+    settled: Decimal
+    remaining: Decimal
+    status: Literal["unpaid", "partial", "settled"]
+
+
+class ExpenseOut(BaseModel):
+    expense_id: int
+    group_id: UUID
+    title: str
+    expense_date: date
+    currency: str
+    amount: Decimal
+    split_method: str
+    category_id: int | None
+    category: str | None
+    notes: str | None
+    transfer_id: UUID | None
+    created_by: int
+    created_at: datetime
+    updated_at: datetime
+    version: int
+    is_deleted: bool
+    has_repayments: bool  # True -> only title/date/category/notes can change (decision D1)
+    payers: list[PayerOut]
+    splits: list[SplitOut]
+
+
+class ExpenseDetailOut(ExpenseOut):
+    debts: list[DebtOut]  # original mode only; empty for deleted expenses
+
+
 # ── repayments / exchanges / transfers ──
 class AllocationIn(BaseModel):
     debt_id: int
-    paid_amount: Money = Field(gt=0)     # in the repayment's currency
-    applied_amount: Money = Field(gt=0)  # in the debt's currency
+    paid_amount: Money     # in the repayment's currency
+    applied_amount: Money  # in the debt's currency
 
 
 class RepaymentIn(BaseModel):
     payer_id: int
     payee_id: int
     currency: CurrencyCode
-    amount: Money = Field(gt=0)
+    amount: Money
     repayment_date: date
     notes: str | None = Field(default=None, max_length=255)
     allocations: list[AllocationIn] = []  # required in original-mode groups
@@ -165,9 +215,9 @@ class ExchangeIn(BaseModel):
     user_a_id: int
     user_b_id: int
     from_currency: CurrencyCode
-    from_amount: Money = Field(gt=0)
+    from_amount: Money
     to_currency: CurrencyCode
-    to_amount: Money = Field(gt=0)
+    to_amount: Money
     rate_source: Literal["market", "manual"]
     exchange_date: date
 
@@ -180,7 +230,7 @@ class TransferIn(BaseModel):
     source: RepaymentIn  # repayment created in the source group
     target_title: str = Field(default="Moved debt", max_length=50)
     target_currency: CurrencyCode
-    target_amount: Money = Field(gt=0)
+    target_amount: Money
     target_date: date
 
 

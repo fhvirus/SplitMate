@@ -1,7 +1,13 @@
 """Change history (異動歷程). Call inside the same transaction as the change."""
 
+import json
+from functools import partial
+
 from psycopg import Connection
 from psycopg.types.json import Jsonb
+
+# Dates and Decimal amounts aren't plain JSON: store them as strings.
+_dumps = partial(json.dumps, default=str)
 
 
 def write_audit(
@@ -20,5 +26,5 @@ def write_audit(
         VALUES (%s, %s, %s, %s, %s, %s)
         """,
         (group_id, actor_id, entity_type, str(entity_id), action,
-         Jsonb(summary) if summary is not None else None),
+         Jsonb(summary, dumps=_dumps) if summary is not None else None),
     )

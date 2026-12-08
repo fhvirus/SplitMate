@@ -414,8 +414,8 @@ SELECT d.debt_id,
        d.creditor_id,
        d.debtor_id,
        d.amount,
-       COALESCE(s.settled, 0)                        AS settled,
-       d.amount - COALESCE(s.settled, 0)             AS remaining,
+       COALESCE(s.settled, 0.00)                     AS settled,
+       d.amount - COALESCE(s.settled, 0.00)          AS remaining,
        CASE WHEN COALESCE(s.settled, 0) = 0       THEN 'unpaid'
             WHEN COALESCE(s.settled, 0) < d.amount THEN 'partial'
             ELSE 'settled' END                       AS status

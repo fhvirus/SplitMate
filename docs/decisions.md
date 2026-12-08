@@ -16,6 +16,10 @@ Changing `amount`, `currency`, `split_method`, payers or splits is rejected with
   edit up front gives the user a clear message instead of a foreign-key error.
 - Where: backend check in `routers/expenses.py`; the FK stays as the safety net in the DB.
 
+Details settled while building it (2026-12-08):
+- The same non-money-only rule applies to an expense from before a switch to simplified mode (its debts can't be regenerated) and to the target expense of a transfer.
+- A money edit replaces the old debts. Allocations from **deleted** repayments that still point at them are removed with them; restoring such a repayment later fails (rule R7: it no longer covers any debt).
+
 ## D2. Where balances come from
 
 **Decision:** balances are computed from **unpaid debts** for anything recorded in original mode,
