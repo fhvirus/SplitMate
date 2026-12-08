@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
+import NotFound from "./NotFound";
 
 // Sections still to build. Each one calls an endpoint that currently returns 501.
 const TODO_SECTIONS = [
@@ -17,9 +18,15 @@ export default function GroupDetail() {
   const [group, setGroup] = useState(null);
   const [members, setMembers] = useState([]);
   const [error, setError] = useState("");
+  const [notFound, setNotFound] = useState(false);
 
   useEffect(() => {
-    api(`/groups/${groupId}`).then(setGroup).catch((e) => setError(e.message));
+    setGroup(null); setError(""); setNotFound(false);
+    api(`/groups/${groupId}`).then(setGroup).catch((e) => {
+      // 404: no such group or not a member; 422: the id isn't a valid UUID
+      if (e.status === 404 || e.status === 422) setNotFound(true);
+      else setError(e.message);
+    });
     api(`/groups/${groupId}/members`).then(setMembers).catch(() => {});
   }, [groupId]);
 
@@ -33,6 +40,7 @@ export default function GroupDetail() {
     }
   }
 
+  if (notFound) return <NotFound what="group" />;
   if (error) return <p className="error">{error}</p>;
   if (!group) return <p className="muted">Loading…</p>;
 

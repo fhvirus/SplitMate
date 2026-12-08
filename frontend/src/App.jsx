@@ -4,6 +4,7 @@ import Admin from "./pages/Admin";
 import GroupDetail from "./pages/GroupDetail";
 import Groups from "./pages/Groups";
 import Login from "./pages/Login";
+import NotFound from "./pages/NotFound";
 import Register from "./pages/Register";
 
 function RequireAuth({ children, operator = false }) {
@@ -36,7 +37,7 @@ export default function App() {
           <Route path="/" element={<RequireAuth><Groups /></RequireAuth>} />
           <Route path="/groups/:groupId" element={<RequireAuth><GroupDetail /></RequireAuth>} />
           <Route path="/admin" element={<RequireAuth operator><Admin /></RequireAuth>} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
     </>
