@@ -1,10 +1,15 @@
 # Features and their SQL (report §4.2.3)
 
-Requirement: **≥10 features**, each with the SQL / NoSQL it runs and what happens after.
-- **≥5** used by users or operators (the most common ones)
-- **≥5** analysis queries for analysts / admins, with real decision value; **≥1 uses MongoDB**
+Requirement (spec `DB115-1_project.pdf` §4.2.3, p.6; tracked as P11 in [requirements.md](requirements.md)):
+**≥10 features**, each with the SQL / NoSQL it runs **and what happens in the system after it runs**.
+- **≥5 user / operator features** (一般使用者 or 業務經營者), the **most used** ones in the system.
+- **≥5 analysis features** run by a **data analyst or system administrator directly on the database**
+  (§3.1 p.3: they don't use the system, so these need **no endpoint or page**, only the query).
+  They should be **reasonably complex** and **help operating decisions**; **≥1 uses the NoSQL database**
+  (write the MongoDB query too).
+- Write the full SQL even where code builds it in Python.
 
-Even where the code builds SQL in Python, write the full statement here.
+The slowest / most complex of these is the one to optimize in [performance.md](performance.md) (§4.2.3 p.6–7).
 
 ## User / operator features
 
@@ -16,6 +21,8 @@ Even where the code builds SQL in Python, write the full statement here.
 | 4 | View balances (per currency; base-currency total later, D4) | `GET /api/groups/{id}/balances` | Done |
 | 5 | Move a debt to another group | `POST /api/transfers` | TODO |
 | 6 | Settlement suggestions | `GET /api/groups/{id}/suggestions` | Done |
+| 7 | Switch a group to simplified mode | `PATCH /api/groups/{id}/settlement-mode` | Done |
+| 8 | My records across groups | `GET /api/me/records` | Done |
 
 ### 1. Create a group
 
@@ -114,6 +121,57 @@ per currency, the member who owes most with the member who is owed most until ev
 (at most n − 1 payments for n members with a balance). The client can turn a suggestion into a
 repayment (feature 3) with one click.
 
+### 7. Switch a group to simplified mode
+
+```sql
+BEGIN;
+-- membership check, then (waits for saves running in this group: they hold the group row FOR SHARE)
+UPDATE groups SET settlement_mode = 'simplified'
+WHERE group_id = $group AND settlement_mode = 'original'
+RETURNING group_id;          -- trigger R4 sets mode_switched_at; no row = already simplified
+INSERT INTO audit_logs (group_id, actor_id, entity_type, entity_id, action, summary)
+VALUES ($group, $me, 'group', $group, 'switch', '{"settlement_mode": ["original", "simplified"]}');  -- only if a row came back
+COMMIT;
+```
+
+Result: the group is in simplified mode from now on (never back), with the switch time recorded and one history
+entry. New expenses create no debts; unpaid debts from before stay and count in the balances (D2).
+
+### 8. My records across groups
+
+```sql
+WITH my_groups AS (
+    SELECT m.group_id, g.group_name FROM group_members m JOIN groups g USING (group_id)
+    WHERE m.user_id = $me AND m.left_at IS NULL AND ($group IS NULL OR m.group_id = $group)
+)
+SELECT * FROM (
+    SELECT 'expense' AS kind, e.expense_id AS record_id, e.group_id, mg.group_name,
+           e.expense_date AS record_date, e.title, e.currency, e.amount, e.is_deleted,
+           COALESCE((SELECT paid_amount FROM expense_payers p WHERE p.expense_id = e.expense_id AND p.user_id = $me), 0)
+         - COALESCE((SELECT owed_amount FROM expense_splits s WHERE s.expense_id = e.expense_id AND s.user_id = $me), 0) AS my_net
+    FROM expenses e JOIN my_groups mg USING (group_id)
+    WHERE e.expense_id IN (SELECT expense_id FROM expense_payers WHERE user_id = $me
+                           UNION SELECT expense_id FROM expense_splits WHERE user_id = $me)
+    UNION ALL
+    SELECT 'repayment', r.repayment_id, r.group_id, mg.group_name, r.repayment_date, NULL, r.currency, r.amount,
+           r.is_deleted, CASE WHEN r.payer_id = $me THEN r.amount ELSE -r.amount END
+    FROM repayments r JOIN my_groups mg USING (group_id)
+    WHERE $me IN (r.payer_id, r.payee_id)
+    UNION ALL
+    SELECT 'exchange', x.exchange_id, x.group_id, mg.group_name, x.exchange_date, NULL, x.from_currency, x.from_amount,
+           x.is_deleted, NULL
+    FROM exchanges x JOIN my_groups mg USING (group_id)
+    WHERE $me IN (x.user_a_id, x.user_b_id)
+) rec
+WHERE $include_deleted OR NOT rec.is_deleted
+ORDER BY record_date DESC, kind, record_id DESC
+LIMIT $limit OFFSET $offset;
+```
+
+Result: read only. The user sees one list of everything they took part in, newest first, with `my_net`
+(how each record moved their balance). Uses the indexes on `expense_payers(user_id)` and `expense_splits(user_id)`. A candidate for the
+index experiments at 1M rows (`docs/performance.md`).
+
 ## Analysis queries
 
 | # | Question | Uses | Status |
@@ -122,4 +180,4 @@ repayment (feature 3) with one click.
 | A2 | TODO | PostgreSQL | TODO |
 | A3 | TODO | PostgreSQL | TODO |
 | A4 | TODO | PostgreSQL | TODO |
-| A5 | Which features are used most, and at what hours? | MongoDB `activity_logs` | TODO |
+| A5 | Which features are used most, and at what hours? | MongoDB `activity_logs` (write the aggregation pipeline) | TODO |

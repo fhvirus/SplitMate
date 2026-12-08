@@ -87,3 +87,29 @@ def test_non_member_gets_404(client, make_user, trio):
     h = make_user("outsider")["headers"]
     for what in ("balances", "debts", "suggestions"):
         assert client.get(f"/api/groups/{t['group']}/{what}", headers=h).status_code == 404
+
+
+def test_my_records_across_groups(client, trio, make_group):
+    t = trio()
+    other = make_group(t["b"], group_name="Trip")                       # bob's second group, alice not in it
+    e1 = expense(client, t, 300)                                       # bob owes 100: my_net -100
+    expense(client, t, 50, payer="a", splitters="ac")                  # bob not in it
+    e3 = client.post(f"/api/groups/{other}/expenses", headers=t["b"]["headers"], json={
+        "title": "Taxi", "expense_date": "2026-12-05", "currency": "TWD", "amount": "80", "split_method": "equal",
+        "payers": [{"user_id": t["b"]["user_id"], "paid_amount": "80"}],
+        "splits": [{"user_id": t["b"]["user_id"]}]}).json()               # alone: my_net 0
+    d = next(x["debt_id"] for x in e1["debts"] if x["debtor_id"] == t["b"]["user_id"])
+    rep = client.post(f"/api/groups/{t['group']}/repayments", headers=t["b"]["headers"], json={
+        "payer_id": t["b"]["user_id"], "payee_id": t["a"]["user_id"], "currency": "TWD", "amount": "40",
+        "repayment_date": "2026-12-03", "allocations": [{"debt_id": d, "paid_amount": "40", "applied_amount": "40"}]}).json()
+
+    rows = client.get("/api/me/records", headers=t["b"]["headers"]).json()
+    assert [(r["kind"], r["record_id"], r["group_name"], r["my_net"]) for r in rows] == [
+        ("expense", e3["expense_id"], "Trip", "0.00"),
+        ("repayment", rep["repayment_id"], "G", "40.00"),
+        ("expense", e1["expense_id"], "G", "-100.00")]
+    only = client.get("/api/me/records", headers=t["b"]["headers"], params={"group_id": other}).json()
+    assert [r["record_id"] for r in only] == [e3["expense_id"]]
+    alice = client.get("/api/me/records", headers=t["a"]["headers"]).json()
+    assert ("repayment", "-40.00") in [(r["kind"], r["my_net"]) for r in alice]   # alice was paid back
+    assert client.get("/api/me/records", headers=t["a"]["headers"], params={"group_id": other}).status_code == 404

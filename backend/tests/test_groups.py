@@ -122,3 +122,32 @@ def test_leave_needs_a_zero_balance_simplified_mode(client, trio):
     assert r.status_code == 201, r.text
     assert _leave(client, t, "b").status_code == 204
     assert _leave(client, t, "a").status_code == 422  # carol still owes her
+
+
+def test_switch_to_simplified_once(client, db, trio):
+    """R4 one way; the switch is logged once; old debts stay (D2); new expenses make no debts."""
+    t = trio()
+    _expense(client, t, 200, splitters="ab")                       # bob owes alice 100
+    url = f"/api/groups/{t['group']}/settlement-mode"
+    r = client.patch(url, headers=t["b"]["headers"])
+    assert r.status_code == 200 and r.json()["settlement_mode"] == "simplified" and r.json()["mode_switched_at"]
+    assert client.patch(url, headers=t["a"]["headers"]).json()["mode_switched_at"] == r.json()["mode_switched_at"]
+    assert audit_actions(db, t["group"]).count("switch") == 1
+    assert _expense(client, t, 90)["debts"] == []
+    bal = client.get(f"/api/groups/{t['group']}/balances", headers=t["a"]["headers"]).json()
+    assert {(b["user_id"], b["balance"]) for b in bal} == {
+        (t["a"]["user_id"], "160.00"), (t["b"]["user_id"], "-130.00"), (t["c"]["user_id"], "-30.00")}
+
+
+def test_history_newest_first_with_names(client, trio, make_user):
+    t = trio()
+    e = _expense(client, t, 300)
+    client.delete(f"/api/expenses/{e['expense_id']}", headers=t["b"]["headers"])
+    rows = client.get(f"/api/groups/{t['group']}/history", headers=t["c"]["headers"]).json()
+    assert [(r["entity_type"], r["action"]) for r in rows] == [
+        ("expense", "delete"), ("expense", "create"), ("member", "join"), ("member", "join"), ("group", "create")]
+    assert rows[0]["actor_id"] == t["b"]["user_id"] and rows[0]["actor_name"] == "bob"
+    assert rows[0]["entity_id"] == str(e["expense_id"])
+    assert len(client.get(f"/api/groups/{t['group']}/history?limit=2&offset=1", headers=t["a"]["headers"]).json()) == 2
+    assert client.get(f"/api/groups/{t['group']}/history", headers=make_user()["headers"]).status_code == 404
+    assert client.patch(f"/api/groups/{t['group']}/settlement-mode", headers=make_user()["headers"]).status_code == 404

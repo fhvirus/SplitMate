@@ -10,8 +10,8 @@ from uuid import UUID
 from fastapi import APIRouter, Query
 
 from ..auth import Conn, CurrentUser
-from ..deps import require_member, todo
-from ..schemas import BalanceOut, GroupDebtOut, SuggestionOut
+from ..deps import require_member
+from ..schemas import BalanceOut, GroupDebtOut, RecordOut, SuggestionOut
 from ..services.settlement import suggest_repayments
 
 router = APIRouter(tags=["balances"])
@@ -83,6 +83,48 @@ def settlement_suggestions(group_id: UUID, user: CurrentUser, conn: Conn):
     return [{**s, "debt_ids": []} for s in suggest_repayments(_balances(conn, group_id))]
 
 
-@router.get("/me/records")
-def my_records(user: CurrentUser, conn: Conn, group_id: UUID | None = None):
-    todo("expenses/repayments/exchanges involving me, across groups or in one group")
+@router.get("/me/records", response_model=list[RecordOut])
+def my_records(
+    user: CurrentUser, conn: Conn,
+    group_id: UUID | None = None,   # None = all my groups
+    include_deleted: bool = True,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+):
+    """Expenses, repayments and exchanges I'm part of, in the groups I'm a current
+    member of (or only `group_id`), newest first (proposal 1.2.3)."""
+    if group_id is not None:
+        require_member(conn, group_id, user["user_id"])
+    return conn.execute(
+        """
+        WITH my_groups AS (
+            SELECT m.group_id, g.group_name FROM group_members m JOIN groups g USING (group_id)
+            WHERE m.user_id = %(u)s AND m.left_at IS NULL AND (%(g)s::uuid IS NULL OR m.group_id = %(g)s)
+        )
+        SELECT * FROM (
+            SELECT 'expense' AS kind, e.expense_id AS record_id, e.group_id, mg.group_name,
+                   e.expense_date AS record_date, e.title, e.currency, e.amount, e.is_deleted,
+                   COALESCE((SELECT paid_amount FROM expense_payers p WHERE p.expense_id = e.expense_id AND p.user_id = %(u)s), 0)
+                 - COALESCE((SELECT owed_amount FROM expense_splits s WHERE s.expense_id = e.expense_id AND s.user_id = %(u)s), 0)
+                   AS my_net
+            FROM expenses e JOIN my_groups mg USING (group_id)
+            WHERE e.expense_id IN (SELECT expense_id FROM expense_payers WHERE user_id = %(u)s
+                                   UNION SELECT expense_id FROM expense_splits WHERE user_id = %(u)s)
+            UNION ALL
+            SELECT 'repayment', r.repayment_id, r.group_id, mg.group_name, r.repayment_date, NULL,
+                   r.currency, r.amount, r.is_deleted,
+                   CASE WHEN r.payer_id = %(u)s THEN r.amount ELSE -r.amount END
+            FROM repayments r JOIN my_groups mg USING (group_id)
+            WHERE %(u)s IN (r.payer_id, r.payee_id)
+            UNION ALL
+            SELECT 'exchange', x.exchange_id, x.group_id, mg.group_name, x.exchange_date, NULL,
+                   x.from_currency, x.from_amount, x.is_deleted, NULL
+            FROM exchanges x JOIN my_groups mg USING (group_id)
+            WHERE %(u)s IN (x.user_a_id, x.user_b_id)
+        ) rec
+        WHERE %(d)s OR NOT rec.is_deleted
+        ORDER BY record_date DESC, kind, record_id DESC
+        LIMIT %(limit)s OFFSET %(offset)s
+        """,
+        {"u": user["user_id"], "g": group_id, "d": include_deleted, "limit": limit, "offset": offset},
+    ).fetchall()

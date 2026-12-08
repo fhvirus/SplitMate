@@ -115,6 +115,30 @@ class GroupOut(BaseModel):
     member_count: int
 
 
+class AuditOut(BaseModel):
+    log_id: int
+    actor_id: int
+    actor_name: str
+    entity_type: str
+    entity_id: str
+    action: str
+    summary: dict | None
+    acted_at: datetime
+
+
+class RecordOut(BaseModel):
+    kind: Literal["expense", "repayment", "exchange"]
+    record_id: int
+    group_id: UUID
+    group_name: str
+    record_date: date
+    title: str | None          # expense title; repayment / exchange notes are not shown here
+    currency: str              # exchange: the "from" currency
+    amount: Decimal            # exchange: the "from" amount
+    my_net: Decimal | None     # how this record moves my balance: + = paid more than my share / repaid someone; None for exchanges
+    is_deleted: bool
+
+
 # ── expenses ──
 class PayerIn(BaseModel):
     user_id: Id

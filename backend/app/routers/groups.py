@@ -9,11 +9,11 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, status
 
 from ..auth import Conn, CurrentUser
-from ..deps import require_member, todo
-from ..schemas import GroupIn, GroupOut
+from ..deps import require_member
+from ..schemas import AuditOut, GroupIn, GroupOut
 from ..services.audit import write_audit
 
 router = APIRouter(prefix="/groups", tags=["groups"])
@@ -123,9 +123,36 @@ def leave_group(group_id: UUID, user: CurrentUser, conn: Conn):
 
 @router.patch("/{group_id}/settlement-mode", response_model=GroupOut)
 def switch_to_simplified(group_id: UUID, user: CurrentUser, conn: Conn):
-    todo("UPDATE settlement_mode = 'simplified' (trigger R4 blocks the reverse); audit 'switch'")
+    """Original -> simplified, one way (rule R4; the trigger sets mode_switched_at).
+    Unpaid debts stay and count in the balances (decision D2). Already simplified:
+    nothing changes. Waits for saves running in this group (they hold the group row FOR SHARE)."""
+    require_member(conn, group_id, user["user_id"])
+    if conn.execute(
+        "UPDATE groups SET settlement_mode = 'simplified' WHERE group_id = %s AND settlement_mode = 'original' "
+        "RETURNING group_id",
+        (group_id,),
+    ).fetchone():
+        write_audit(conn, actor_id=user["user_id"], entity_type="group", entity_id=group_id,
+                    action="switch", group_id=group_id, summary={"settlement_mode": ["original", "simplified"]})
+    return conn.execute(GROUP_SELECT + "WHERE g.group_id = %s", (group_id,)).fetchone()
 
 
-@router.get("/{group_id}/history")
-def group_history(group_id: UUID, user: CurrentUser, conn: Conn):
-    todo("audit_logs for this group, newest first, with actor names")
+@router.get("/{group_id}/history", response_model=list[AuditOut])
+def group_history(
+    group_id: UUID, user: CurrentUser, conn: Conn,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+):
+    """Who changed what in this group, newest first (audit_logs, proposal 1.2.4)."""
+    require_member(conn, group_id, user["user_id"])
+    return conn.execute(
+        """
+        SELECT l.log_id, l.actor_id, u.user_name AS actor_name, l.entity_type, l.entity_id,
+               l.action, l.summary, l.acted_at
+        FROM audit_logs l JOIN users u ON u.user_id = l.actor_id
+        WHERE l.group_id = %s
+        ORDER BY l.acted_at DESC, l.log_id DESC
+        LIMIT %s OFFSET %s
+        """,
+        (group_id, limit, offset),
+    ).fetchall()

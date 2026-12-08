@@ -4,9 +4,9 @@ DB115-1 Final Project: a multi-currency group expense-splitting system (多幣�
 
 Users create or join groups and record shared expenses, repayments and currency exchanges. They then view who owes whom, either as **original debts** (原始債權) or as **simplified net balances** (簡化淨額).
 
-> **Status (2026-12-09):** database, login/register, groups (create, join, leave), expenses, repayments, balances, debts and
-> settlement suggestions work in the API, with tests. Mode switch, history, exchanges, transfers, "my records" and operator
-> features are next; endpoints not built yet return **HTTP 501 `TODO: …`**.
+> **Status (2026-12-09):** database, login/register, groups (create, join, leave, mode switch, history), expenses,
+> repayments, balances, debts, settlement suggestions and "my records" work in the API, with tests. Transfers, operator
+> features and exchanges are next; endpoints not built yet return **HTTP 501 `TODO: …`**.
 > The web app has login and groups only so far. Full list: [TODO](#todo).
 
 ## Documentation
@@ -26,7 +26,7 @@ Users create or join groups and record shared expenses, repayments and currency 
 | **Indexes and performance** | [docs/performance.md](docs/performance.md) |
 | **Security** status | [TODO → Security](#security-audit-2026-12-08) |
 | **Run the tests** / see them in the browser | [Quick Start](#quick-start) table (`pytest`, HTML report) |
-| See **what's left to do** | [TODO](#todo) |
+| See **what's left to do** | [TODO](#todo) (code), [docs/requirements.md](docs/requirements.md) (course requirements, with spec page refs) |
 | Write **backend SQL** safely | [Writing SQL in the backend](#writing-sql-in-the-backend-avoid-sql-injection) |
 
 **This README:** [Requirements](#requirements) · [Quick Start](#quick-start) · [TODO](#todo) · [1. Tech stack](#1-tech-stack) · [2. Architecture](#2-architecture) · [3. Roles](#3-roles) · [4. Repository layout](#4-repository-layout) · [5. Data model](#5-data-model) · [6. API](#6-api-sketch) · [7. Setup details](#7-setup-details) · [8. Demo walkthrough](#8-demo-walkthrough)
@@ -84,7 +84,7 @@ New to the app? See the [user guide](docs/user-guide.md). Problems? See [Setup d
 
 ## TODO
 
-**Deadlines:** code + report + video **12/14 (Mon) 23:59** · live demo **12/16 (Wed)** · peer feedback **12/30 (Wed) 08:00**
+**Deadlines:** code + report + video **12/14 (Mon) 23:59** · live demo **12/16 (Wed)** · peer feedback **12/30 (Wed) 08:00**. Every course requirement: [`docs/requirements.md`](docs/requirements.md).
 
 Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)`.
 
@@ -124,7 +124,7 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 - [x] Auth: register, login, change password, JWT, role check (user / operator)
 - [x] Groups: list, create, detail, members
 - [x] Groups: join, leave (+ demo seed: demo, alice, bob, carol in "Demo group")
-- [ ] Groups: switch settlement mode, history
+- [x] Groups: switch settlement mode (one way, logged once), history (`audit_logs`, paged)
 - [x] Tests: `docker compose exec backend pytest` (DB rule cases, API, settlement, concurrency); every rule mapped in `docs/rules.md`
 - [x] Expenses: create / list / detail / edit (optimistic lock → 409, D1) / soft delete, debt generation (`routers/expenses.py`, `tests/test_expenses.py`)
 - [x] Repayments: create with allocations (original) / plain (simplified), list, detail, edit (409), soft delete (`routers/repayments.py`, `tests/test_repayments.py`)
@@ -133,7 +133,7 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 - [x] Balance view for D2: `v_member_balances` (unpaid debts + simplified-mode records)
 - [ ] Later (D3/D4): exchange endpoints; FX cross rates via EUR (`services/fx.py`); base-currency total on balances; suggestions + visualization in base currency
 - [ ] Cross-group debt transfer
-- [ ] My records across groups
+- [x] My records across groups (`GET /me/records`, optional `group_id`)
 - [ ] Operator: currencies, rates, categories, suspend users, reports
 - [ ] Write `audit_logs` in the same transaction as each change (`services/audit.py`): groups, expenses and repayments do; exchanges, transfers and operator actions will
   - Fixed: `write_audit` now stores dates and Decimal amounts as strings, so `summary=body.model_dump()` is safe (audit 2026-12-08).
@@ -157,31 +157,14 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 - [ ] Operator pages
 - [ ] Show "edited by someone else, reload" on 409
 
-### Report (≤20 pages, PDF on NTU COOL)
-- [ ] Page 1: student IDs, names, group number, GitHub link, YouTube link
-- [ ] System analysis: roles and features
-- [ ] System design: ERD, schema, data dictionary, normalization, frontend, client-server, NoSQL
-- [ ] ≥10 features with their SQL: ≥5 user/operator, ≥5 analysis (≥1 uses MongoDB) → `docs/sql-features.md`
-- [ ] Data sources + row counts per table
-- [ ] Index / optimization results
-- [ ] Transactions and concurrency control
-- [ ] Division of work + one reflection paragraph per member
-
-### Video + demo
-- [ ] 10–15 min video, uploaded to YouTube as unlisted. Real voices, not AI-sounding.
-- [ ] Show ≥2 clients at once (data sync + concurrency)
-- [ ] ≤100-word summary, 1 screenshot, slides PDF
-- [ ] README install steps tested on a clean machine (TA install problems cost up to 10 points)
-- [ ] Laptop ready for the 12/16 live demo; rehearse normalization / index / concurrency questions
+### Report, video, demo, feedback
+Tracked point by point, with page references to the course spec, in [`docs/requirements.md`](docs/requirements.md).
 
 ### Minor (do if time allows)
 - [ ] Ratio weights: reject more than 4 decimals (`schemas.Weight`, `decimal_places=4`). Today `1.23456` is stored
   rounded to `1.2346`; re-sending the original form then looks like a money edit (wrong 409 on an expense with repayments).
 - [ ] Soft-deleting an expense doesn't lock its members' rows, so a leave at that exact moment can miss the
   change in balance (`shortcut:` note in `db/constraints.sql`, R11).
-
-### After the deadline
-- [ ] Peer feedback by 12/30: ≥10 other groups (≥50 chars each), every teammate (≥20 chars each)
 
 ---
 
@@ -250,12 +233,12 @@ SplitMate/
 │       ├── routers/
 │       │   ├── auth.py         # done
 │       │   ├── reference.py    # done: currencies, categories
-│       │   ├── groups.py       # list/create/detail/members/join/leave done; mode switch, history TODO
+│       │   ├── groups.py       # list/create/detail/members/join/leave/mode switch/history
 │       │   ├── expenses.py     # done ← copy this pattern (locking, 409, audit)
 │       │   ├── repayments.py   # done
 │       │   ├── exchanges.py    # TODO
 │       │   ├── transfers.py    # TODO
-│       │   ├── balances.py     # balances, debts, suggestions done; /me/records TODO
+│       │   ├── balances.py     # balances, debts, suggestions, /me/records
 │       │   └── admin.py        # TODO (operator only)
 │       └── services/
 │           ├── audit.py        # write_audit() — done
@@ -276,6 +259,7 @@ SplitMate/
     ├── proposal-mismatches.md  # where the repo differs from the revised proposal
     ├── user-guide.md           # first-time user guide: start, register, log in, groups
     ├── rules.md                # every business rule: where enforced, which test
+    ├── requirements.md         # every course requirement, with spec page refs and status
     ├── sql-features.md         # ≥10 features with their SQL (report §4.2.3)
     ├── performance.md          # EXPLAIN ANALYZE before/after
     └── concurrency.md          # transactions and locks
