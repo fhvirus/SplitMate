@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 
 // Sections still to build. Each one calls an endpoint that currently returns 501.
@@ -13,6 +13,7 @@ const TODO_SECTIONS = [
 
 export default function GroupDetail() {
   const { groupId } = useParams();
+  const navigate = useNavigate();
   const [group, setGroup] = useState(null);
   const [members, setMembers] = useState([]);
   const [error, setError] = useState("");
@@ -21,6 +22,16 @@ export default function GroupDetail() {
     api(`/groups/${groupId}`).then(setGroup).catch((e) => setError(e.message));
     api(`/groups/${groupId}/members`).then(setMembers).catch(() => {});
   }, [groupId]);
+
+  async function leave() {
+    if (!window.confirm("Leave this group? Your records and balances stay; you can re-join with the Group ID.")) return;
+    try {
+      await api(`/groups/${groupId}/members/me`, { method: "DELETE" });
+      navigate("/");
+    } catch (err) {
+      setError(err.message);
+    }
+  }
 
   if (error) return <p className="error">{error}</p>;
   if (!group) return <p className="muted">Loading…</p>;
@@ -34,7 +45,10 @@ export default function GroupDetail() {
       </p>
 
       <section className="card">
-        <h2>Members</h2>
+        <div className="row">
+          <h2>Members</h2>
+          <button className="link" onClick={leave}>Leave group</button>
+        </div>
         <ul>
           {members.map((m) => (
             <li key={m.user_id}>{m.user_name}{m.left_at && <span className="muted"> (left)</span>}</li>

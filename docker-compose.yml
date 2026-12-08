@@ -67,6 +67,7 @@ services:
       DEMO_PASSWORD: ${DEMO_PASSWORD:-demo1234}
     volumes:
       - ./backend:/app
+      - ./db:/db:ro          # SQL files, used by the tests to build a fresh test database
     depends_on:
       postgres:
         condition: service_healthy

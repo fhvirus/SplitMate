@@ -25,7 +25,7 @@ docker compose up -d      # first run builds 2 small images (~1–2 min)
 ```
 
 Then:
-1. Open **http://localhost:5173** and log in as **`demo@splitmate.test` / `demo1234`** (demo user with one group), or register your own account.
+1. Open **http://localhost:5173** and log in as **`demo@splitmate.test` / `demo1234`** (also `alice@`, `bob@`, `carol@splitmate.test`, same password; all four share "Demo group"), or register your own account.
 2. API docs: **http://localhost:5173/docs**
 3. Health check: `curl localhost:5173/api/health` → `{"postgres":"ok","mongo":"ok"}`
 
@@ -39,7 +39,7 @@ reloads the API (uvicorn `--reload`) or the page (Vite). Rebuild only after chan
 | Stop / start | `docker compose stop` / `docker compose up -d` |
 | Reset the database (re-runs `db/*.sql`) | `docker compose down -v && docker compose up -d` |
 | SQL shell | `docker compose exec postgres psql -U splitmate -d splitmate` |
-| Consistency tests | `docker compose exec -T postgres psql -U splitmate -d splitmate < db/tests/consistency_test.sql` |
+| Tests (DB rules + API) | `docker compose exec backend pytest`. Uses its own fresh database; see [`docs/rules.md`](docs/rules.md) |
 
 **Local configuration:** the defaults need no `.env`. To change a setting on your machine only,
 create a `.env` in the repo root (git-ignored) with just the lines you need; `.env.example` lists them all.
@@ -94,7 +94,9 @@ Put your name after an item when you take it, e.g. `- [ ] Data generator (@name)
 - [x] Whole stack in Docker Compose with mounted source + hot reload, memory caps
 - [x] Auth: register, login, change password, JWT, role check (user / operator)
 - [x] Groups: list, create, detail, members
-- [ ] Groups: join, leave, switch settlement mode, history
+- [x] Groups: join, leave (+ demo seed: demo, alice, bob, carol in "Demo group")
+- [ ] Groups: switch settlement mode, history
+- [x] Tests: `docker compose exec backend pytest`. 37 DB rule cases + API tests; every rule mapped in `docs/rules.md`
 - [ ] Expenses: create / edit (optimistic lock → 409) / soft delete, debt generation
 - [ ] Repayments with allocations (original mode); repayments + exchanges (simplified mode)
 - [ ] Balances (per currency, from debts as in D2) + debt list + settlement suggestions (per currency, D3)
@@ -180,11 +182,13 @@ SplitMate/
 │   ├── constraints.sql         # consistency triggers R1–R10 + views
 │   ├── indexes.sql             # CREATE INDEX ... (benchmark in docs/performance.md)
 │   ├── seed/                   # reference data (done), rates + generator (TODO)
-│   ├── tests/                  # consistency_test.sql
+│   ├── tests/                  # consistency_test.sql (DB rules; run through pytest)
 │   └── backup/                 # pg_dump + mongodump for submission (TODO)
 ├── backend/
 │   ├── Dockerfile              # dev image: deps only, source is mounted
 │   ├── requirements.txt
+│   ├── requirements-dev.txt    # + pytest, httpx (installed in the Docker image)
+│   ├── tests/                  # pytest: DB rules (via consistency_test.sql), auth, groups, seed
 │   └── app/
 │       ├── main.py             # app, CORS, routers, DB-error → HTTP mapping, /api/health
 │       ├── config.py           # settings from .env
@@ -219,6 +223,7 @@ SplitMate/
     ├── decisions.md            # team decisions after the revised proposal (D1–D5)
     ├── proposal-mismatches.md  # where the repo differs from the revised proposal
     ├── user-guide.md           # first-time user guide: start, register, log in, groups
+    ├── rules.md                # every business rule: where enforced, which test
     ├── sql-features.md         # ≥10 features with their SQL (report §4.2.3)
     ├── performance.md          # EXPLAIN ANALYZE before/after
     └── concurrency.md          # transactions and locks
@@ -256,8 +261,8 @@ Derived (never stored): `v_debt_status` (unpaid / partial / settled) and `v_memb
 **Accounting consistency** is enforced in the DB by triggers R1–R10 in [`db/constraints.sql`](db/constraints.sql). Check them with:
 
 ```bash
-# on a fresh database (no users yet); every line should say PASS
-docker compose exec -T postgres psql -U splitmate -d splitmate < db/tests/consistency_test.sql
+# builds a fresh test database, runs every DB rule case and the API tests
+docker compose exec backend pytest
 ```
 
 Progress is tracked in [TODO](#todo).
@@ -298,7 +303,7 @@ Only the web app (`5173`) and Postgres (`5432`) are published; the browser reach
 the Vite proxy (`/api`, `/docs`). On the first `docker compose up`, Postgres runs `db/schema.sql`,
 `db/constraints.sql`, `db/indexes.sql` and `db/seed/reference_data.sql` in that order. Later starts reuse the existing data.
 
-- **Demo data (for testing):** on startup the backend creates the user `demo@splitmate.test` / `demo1234` and the group "Demo group" if they don't exist (`backend/app/seed.py`). It never changes existing rows, so restarting is safe.
+- **Demo data (for testing):** on startup the backend creates the users `demo@splitmate.test` / `demo1234`, plus `alice@`, `bob@` and `carol@splitmate.test` with the same password, and the group "Demo group" with all four as members, if they don't exist (`backend/app/seed.py`). It never changes existing rows, so restarting is safe.
   Turn it off with `SEED_DEMO=false` in `.env` (do this for the 1M-row data set and for a clean demo). Change the account with `DEMO_USER_NAME`, `DEMO_EMAIL`, `DEMO_PASSWORD`, then reset the database to apply. Outside Docker it is off unless `SEED_DEMO=true`.
 - **No `.env` needed.** Copy `.env.example` to `.env` only to change a default (ports, passwords, memory).
 - **Memory:** each container has a cap (Postgres 1 GB, Mongo 512 MB, backend 384 MB, frontend 512 MB). The stack uses ~300 MB when idle. For the 1M-row benchmark set `PG_MEM_LIMIT=2g` in `.env` if Postgres exits with code 137.

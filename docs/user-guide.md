@@ -17,11 +17,14 @@ To stop: `docker compose down`. Your data is kept until you run `docker compose 
 
 ## 2. Create an account and log in
 
-**Quickest way:** log in with the demo account, which comes with one group ("Demo group"):
+**Quickest way:** log in with a demo account. All four are members of "Demo group":
 
 | Email | Password |
 |---|---|
 | `demo@splitmate.test` | `demo1234` |
+| `alice@splitmate.test` | `demo1234` |
+| `bob@splitmate.test` | `demo1234` |
+| `carol@splitmate.test` | `demo1234` |
 
 It is created automatically while demo data is on (the default for this test setup). It can be turned off or changed in `.env`; see the README, section "Setup details".
 
@@ -51,7 +54,9 @@ On **My groups**:
 
 Click a group to open it. The page shows its members and its **Group ID**.
 
-*(not yet)* Joining someone else's group with its Group ID, and leaving a group.
+**Join a group:** ask a member for the Group ID, paste it under **Join a group** on My groups, and click **Join**. No approval is needed.
+
+**Leave a group:** on the group's page, click **Leave group**. Your past records and balances stay in the group, but you can't be added to new ones. You can re-join later with the Group ID.
 
 ## 4. Expenses, repayments, balances *(not yet)*
 

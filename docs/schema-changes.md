@@ -4,7 +4,7 @@ TA feedback on the proposal: 「資料表設計沒有涵蓋到全部功能、需
 (The table design doesn't cover every feature, accounting consistency must be guaranteed, and the schema isn't fully normalized.)
 
 This file lists every change and the reason for it. Source of truth: `db/schema.sql`, `db/constraints.sql`.
-Tests: `db/tests/consistency_test.sql` (16 cases, all pass).
+Tests: `db/tests/consistency_test.sql` (16 cases at revision time; 37 now). Run with `docker compose exec backend pytest`; rule-by-rule map in [`rules.md`](rules.md).
 
 **9 tables → 15 tables.**
 

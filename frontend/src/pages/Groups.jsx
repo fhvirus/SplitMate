@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 
 export default function Groups() {
@@ -14,6 +14,22 @@ export default function Groups() {
     load();
     api("/currencies").then(setCurrencies);
   }, []);
+
+  const [joinId, setJoinId] = useState("");
+  const [joinError, setJoinError] = useState("");
+  const navigate = useNavigate();
+
+  async function join(e) {
+    e.preventDefault();
+    setJoinError("");
+    const id = joinId.trim();
+    try {
+      await api(`/groups/${encodeURIComponent(id)}/members/me`, { method: "POST" });
+      navigate(`/groups/${id}`);
+    } catch (err) {
+      setJoinError(err.status === 422 ? "That doesn't look like a Group ID." : err.message);
+    }
+  }
 
   async function create(e) {
     e.preventDefault();
@@ -58,7 +74,15 @@ export default function Groups() {
         </div>
         {error && <p className="error">{error}</p>}
       </form>
-      {/* TODO: join a group by id */}
+      <form className="card" onSubmit={join}>
+        <h2>Join a group</h2>
+        <p className="muted">Ask a member for the Group ID shown on the group's page.</p>
+        <div className="row">
+          <input placeholder="Group ID" value={joinId} onChange={(e) => setJoinId(e.target.value)} required />
+          <button type="submit">Join</button>
+        </div>
+        {joinError && <p className="error">{joinError}</p>}
+      </form>
     </>
   );
 }

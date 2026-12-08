@@ -33,4 +33,4 @@ from it, so the final report can describe the system as built. Decisions are in
 - `services/settlement.compute_splits`: an `exact` split with no `owed_amount` raises `TypeError` → HTTP 500.
 - A `ForeignKeyViolation` always returns "Referenced row not found", even when the cause is a RESTRICT
   (e.g. trying to remove a paid debt). That message is misleading.
-- The 16 consistency tests (`db/tests/consistency_test.sql`) were not re-run during this check.
+- ~~The 16 consistency tests were not re-run during this check.~~ Now run by `pytest` on a fresh database, all passing (see [`rules.md`](rules.md)).

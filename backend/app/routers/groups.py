@@ -9,7 +9,7 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, status
 
 from ..auth import Conn, CurrentUser
 from ..deps import require_member, todo
@@ -80,12 +80,45 @@ def list_members(group_id: UUID, user: CurrentUser, conn: Conn):
 
 @router.post("/{group_id}/members/me", status_code=204)
 def join_group(group_id: UUID, user: CurrentUser, conn: Conn):
-    todo("insert membership, or clear left_at on re-join; audit 'join'")
+    """Join any group by its id; no invitation or approval (proposal 1.2.1).
+
+    Re-joining after leaving reopens the membership: left_at is cleared and
+    joined_at restarts (the earlier period stays in audit_logs).
+    Joining a group you're already in changes nothing.
+    """
+    if not conn.execute("SELECT 1 FROM groups WHERE group_id = %s", (group_id,)).fetchone():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Group not found")
+    changed = conn.execute(
+        """
+        INSERT INTO group_members (group_id, user_id) VALUES (%s, %s)
+        ON CONFLICT (group_id, user_id) DO UPDATE
+            SET joined_at = now(), left_at = NULL
+            WHERE group_members.left_at IS NOT NULL
+        RETURNING user_id
+        """,
+        (group_id, user["user_id"]),
+    ).fetchone()
+    if changed:  # None = already a current member
+        write_audit(conn, actor_id=user["user_id"], entity_type="member", entity_id=user["user_id"],
+                    action="join", group_id=group_id)
 
 
 @router.delete("/{group_id}/members/me", status_code=204)
 def leave_group(group_id: UUID, user: CurrentUser, conn: Conn):
-    todo("set left_at = now(); balances stay; audit 'leave'")
+    """Leave a group. Records and unsettled balances stay (proposal 1.2.1);
+    a member who left can't be put on new records (rule R3, decision D5)."""
+    left = conn.execute(
+        """
+        UPDATE group_members SET left_at = now()
+        WHERE group_id = %s AND user_id = %s AND left_at IS NULL
+        RETURNING user_id
+        """,
+        (group_id, user["user_id"]),
+    ).fetchone()
+    if not left:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Group not found")
+    write_audit(conn, actor_id=user["user_id"], entity_type="member", entity_id=user["user_id"],
+                action="leave", group_id=group_id)
 
 
 @router.patch("/{group_id}/settlement-mode", response_model=GroupOut)
