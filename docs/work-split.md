@@ -80,7 +80,8 @@ Build against the contracts in the spec test docstrings; you don't need to wait 
 
 ## Shared
 
-- [ ] Team decisions (before building): keep `expenses.amount`? exchanges always 2 people? block deleting paid expenses? members who left can't be added? modes vs. tabs?
+- [x] Team decisions on `expenses.amount`, 2-member exchanges, concurrent edits, deleting paid expenses, members who left (accepted 12/8, see README)
+- [ ] Still open: original/simplified as group modes or two views of the same group?
 - [ ] Coordinator: merge pull requests daily, assemble the report (LaTeX), add backend + frontend to Docker on 12/12
 - [ ] 12/13: someone runs Quick Start on a clean laptop and fixes what breaks
 - [ ] Everyone: reflection paragraph, a speaking part in the video, peer feedback by 12/30
