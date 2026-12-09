@@ -146,7 +146,7 @@ Full text: [docs/decisions.md](docs/decisions.md). Where the repo differs from t
 | D2 | Balances = unpaid debts (original mode, and pre-switch records) + raw simplified-mode records (`v_member_balances`) |
 | D3 | Settlement suggestions are per currency (greedy matching, `services/settlement._match`) |
 | D4 | Base-currency totals use the latest stored rate (direct or inverse pair). EUR cross rates and exchanges come later. |
-| D5 | Keep R8 (can't delete an expense with repayments) and R3 (members who left can't be on new records) |
+| D5 | Keep R8 (can't delete an expense with repayments) and R3 (members who left can't be on new records); keep `expenses.amount` (R1); an exchange is always between 2 members |
 | D6 / R11 | Leave only with a zero balance in every currency; in original mode, also no unpaid debts owed by or to you |
 
 Other settled points:
