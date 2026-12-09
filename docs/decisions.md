@@ -76,6 +76,11 @@ currency from the latest stored rate, proposal 1.2.3), debt list, and suggestion
   For a repayment, R3 runs only when the payer or payee changes, so its date, notes and amounts can still be edited
   after one of them has left.
 - **An expense with repayments can't be deleted** (rule R8). Delete the repayments first.
+- **`expenses.amount` stays** as controlled redundancy. It always equals the sum of the payers and
+  the sum of the splits (rule R1, checked at commit). Keeping it makes lists and totals a single-table read.
+- **An exchange is always between exactly 2 members**: `user_a` gives `from_amount` to `user_b`,
+  `user_b` gives `to_amount` back. The table has one column per side and `CHECK (user_a_id <> user_b_id)`.
+  The rate is not stored; it is `to_amount / from_amount`.
 
 ## D6. Leaving needs a zero balance (2026-12-08)
 
