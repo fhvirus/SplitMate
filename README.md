@@ -84,10 +84,15 @@ GitHub runs the same tests on every push and pull request (`.github/workflows/te
 To claim an item, open a GitHub issue for it and assign yourself (keeps names out of the repo).
 
 ### Decisions (team)
-- [ ] Keep `expenses.amount` (controlled redundancy) or drop it
-- [ ] Exchange always needs 2 people (proposal said 「至多兩位」)
-- [ ] Block deleting an expense that already has repayments
-- [ ] Members who left can't be added to new records
+Accepted 12/8 (already how the schema and spec tests behave):
+- [x] Keep `expenses.amount` (controlled redundancy, kept consistent by rule R1)
+- [x] An exchange always involves exactly 2 members
+- [x] Concurrent edits: the later save gets HTTP 409 ("edited by someone else, reload")
+- [x] An expense that already has repayments can't be deleted; delete the repayments first
+- [x] Members who left can't be added to new records; their old records stay
+
+Still open:
+- [ ] Original / simplified: group modes (pick one, switch once) or two views of the same group?
 
 ### Database (PostgreSQL)
 - [x] Schema: 15 tables (`db/schema.sql`)
