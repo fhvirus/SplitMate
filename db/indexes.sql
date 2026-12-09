@@ -14,3 +14,14 @@ CREATE INDEX idx_repayments_group_date   ON repayments (group_id, repayment_date
 CREATE INDEX idx_allocations_debt        ON repayment_allocations (debt_id);
 CREATE INDEX idx_exchanges_group_date    ON exchanges (group_id, exchange_date DESC);
 CREATE INDEX idx_audit_logs_group_time   ON audit_logs (group_id, acted_at DESC);
+
+-- Package A: debt analysis optimization.
+-- See docs/performance.md for benchmark results.
+
+CREATE INDEX idx_allocations_debt_cover
+ON repayment_allocations (debt_id)
+INCLUDE (repayment_id, applied_amount);
+
+CREATE INDEX idx_repayments_active_cover
+ON repayments (repayment_id)
+WHERE NOT is_deleted;

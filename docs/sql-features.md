@@ -176,8 +176,143 @@ index experiments at 1M rows (`docs/performance.md`).
 
 | # | Question | Uses | Status |
 |---|---|---|---|
-| A1 | TODO | PostgreSQL | TODO |
-| A2 | TODO | PostgreSQL | TODO |
-| A3 | TODO | PostgreSQL | TODO |
-| A4 | TODO | PostgreSQL | TODO |
+| A1 | Top spending categories by currency | PostgreSQL | Done |
+| A2 | Groups with long-outstanding debts | PostgreSQL | Done |
+| A3 | Average repayment time by currency | PostgreSQL | Done |
+| A4 | Monthly cross-currency usage | PostgreSQL | Done |
 | A5 | Which features are used most, and at what hours? | MongoDB `activity_logs` (write the aggregation pipeline) | TODO |
+
+
+### A1. Top spending categories by currency
+
+```sql
+WITH category_spending AS (
+    SELECT
+        e.currency,
+        COALESCE(c.name, 'Uncategorized') AS category,
+        COUNT(*) AS expense_count,
+        SUM(e.amount) AS total_spending
+    FROM expenses e
+    LEFT JOIN categories c
+        ON e.category_id = c.category_id
+    WHERE NOT e.is_deleted
+    GROUP BY e.currency, c.name
+),
+ranked AS (
+    SELECT *,
+        RANK() OVER (
+            PARTITION BY currency
+            ORDER BY total_spending DESC
+        ) AS spending_rank
+    FROM category_spending
+)
+SELECT *
+FROM ranked
+WHERE spending_rank <= 3
+ORDER BY currency, spending_rank, category;
+```
+
+Result: Identifies the three highest-ranked spending categories in each currency.
+
+This is a read-only analysis query. No database rows are modified.
+
+
+### A2. Groups with long-outstanding debts
+
+```sql
+SELECT
+    g.group_id,
+    g.group_name,
+    v.currency,
+    COUNT(*) AS outstanding_debts,
+    COUNT(DISTINCT v.debtor_id) AS debtor_count,
+    SUM(v.remaining) AS total_outstanding,
+    MAX(CURRENT_DATE - e.expense_date) AS oldest_debt_days
+FROM v_debt_status v
+JOIN expenses e
+    ON e.expense_id = v.expense_id
+JOIN groups g
+    ON g.group_id = v.group_id
+WHERE v.remaining > 0
+    AND e.expense_date < CURRENT_DATE - 90
+GROUP BY g.group_id, g.group_name, v.currency
+ORDER BY outstanding_debts DESC, oldest_debt_days DESC,
+    g.group_id, v.currency
+LIMIT 50;
+```
+
+Result: Identifies groups with individually tracked debts outstanding for more than 90 days.
+
+This is a read-only analysis query. No database rows are modified.
+
+
+### A3. Average repayment time by currency
+
+```sql
+WITH settled_debts AS (
+    SELECT
+        d.debt_id,
+        e.currency,
+        e.expense_date,
+        MAX(r.repayment_date) AS settled_date
+    FROM debt_items d
+    JOIN expenses e
+        ON e.expense_id = d.expense_id
+    JOIN repayment_allocations a
+        ON a.debt_id = d.debt_id
+    JOIN repayments r
+        ON r.repayment_id = a.repayment_id
+    WHERE NOT e.is_deleted
+        AND NOT r.is_deleted
+    GROUP BY d.debt_id, d.amount,
+        e.currency, e.expense_date
+    HAVING SUM(a.applied_amount) = d.amount
+)
+SELECT
+    currency,
+    COUNT(*) AS settled_debt_count,
+    ROUND(AVG(settled_date - expense_date), 2)
+        AS avg_repayment_days,
+    MIN(settled_date - expense_date)
+        AS min_repayment_days,
+    MAX(settled_date - expense_date)
+        AS max_repayment_days
+FROM settled_debts
+GROUP BY currency
+ORDER BY avg_repayment_days DESC;
+```
+
+Result: Measures the average number of days required to fully settle a debt in each currency.
+
+This is a read-only analysis query. No database rows are modified.
+
+
+### A4. Monthly cross-currency usage
+
+```sql
+SELECT
+    DATE_TRUNC('month', e.expense_date)::DATE AS month,
+    COUNT(*) AS total_expenses,
+    COUNT(*) FILTER (
+        WHERE e.currency <> g.base_currency
+    ) AS cross_currency_expenses,
+    ROUND(
+        100.0 * COUNT(*) FILTER (
+            WHERE e.currency <> g.base_currency
+        ) / COUNT(*),
+        2
+    ) AS cross_currency_percentage,
+    COUNT(DISTINCT e.currency) AS currencies_used
+FROM expenses e
+JOIN groups g
+    ON g.group_id = e.group_id
+WHERE NOT e.is_deleted
+GROUP BY DATE_TRUNC('month', e.expense_date)
+ORDER BY month;
+```
+
+Result: Measures the percentage of expenses whose currency differs from the group base currency.
+
+This is a read-only analysis query. No database rows are modified.
+
+A2 optimization and benchmark results are documented in [performance.md](performance.md).

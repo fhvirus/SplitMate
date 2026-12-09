@@ -37,13 +37,13 @@ repo** during development; ask the team for the folder. Copy what the report nee
 | # | Requirement | Ref | Status | Where / notes | Who |
 |---|---|---|---|---|---|
 | R1 | **≥10 tables** | §3.2.1 p.4 | ✅ | 15 tables, `db/schema.sql`, [schema-diagram.md](schema-diagram.md) | |
-| R2 | **≥1 table with ≥10,000 rows**; 1–2 tables naturally large, used by features and multi-table joins | §3.2.1 p.4 | ❌ | Data generator TODO (target ≥1M `expenses`) | |
-| R3 | Real data where possible; otherwise generated, as realistic as possible | §3.2.1 p.3–4, §8 2(a) p.9 | 🟡 | Real: ISO currencies, categories (`db/seed/reference_data.sql`). TODO: ECB rates, generated users/groups/expenses | |
+| R2 | **≥1 table with ≥10,000 rows**; 1–2 tables naturally large, used by features and multi-table joins | §3.2.1 p.4 | ✅ | 1,000,000 expenses; 11,926,829 total PostgreSQL rows | |
+| R3 | Real data where possible; otherwise generated, as realistic as possible | §3.2.1 p.3–4, §8 2(a) p.9 | ✅ | 68,332 real ECB rates and synthetic transaction data; docs/data-generation.md | |
 | R4 | Good schema design; normalization considered, trade-offs explained | §3.2.1 p.4 | ✅ | Proposal §2.4, [schema-changes.md](schema-changes.md) (incl. kept redundancy `expenses.amount`) | |
-| R5 | Indexes | §3.2.1 p.4 | 🟡 | Baseline FK indexes `db/indexes.sql`; query-specific ones + measurements TODO | |
+| R5 | Indexes | §3.2.1 p.4 | ✅ | Baseline and two additional indexes; docs/performance.md | |
 | R6 | Transaction management and concurrency control | §3.2.1 p.4 | ✅ | One transaction per request, triggers R1–R11, locks, optimistic locking: [concurrency.md](concurrency.md), [rules.md](rules.md) | |
 | R7 | Avoid destroying data by mistake: think about a status / "deleted" flag instead of `DELETE`, and about `ON DELETE CASCADE` | §3.2.1 p.4 (footnote 1) | ✅ | Soft delete (`is_deleted`), users have `status`, leaving keeps the row; `ON DELETE CASCADE` only from an expense to its own payers/splits/debts and from a repayment to its own allocations; both parents are only soft-deleted | |
-| R8 | **Database backup** files in the GitHub repo | §4.1 p.5 | ❌ | `pg_dump` + `mongodump` into `db/backup/` (README "Restoring from backup") | |
+| R8 | **Database backup** files in the GitHub repo | §4.1 p.5 | 🟡 | PostgreSQL and MongoDB backups ready in db/backup/; GitHub push pending | |
 
 ## 3. NoSQL database
 
@@ -73,9 +73,9 @@ repo** during development; ask the team for the folder. Copy what the report nee
 | P7 | **Frontend**: functions per role and the steps to use them (text is OK) | §4.2.2 p.6 | ❌ | Needs the finished pages; [user-guide.md](user-guide.md) is a start | |
 | P8 | **Client–server**: what runs on the server, what on the client, how they communicate | §4.2.2 p.6 | 🟡 | README "Architecture" | |
 | P9 | **NoSQL**: short text, any form | §4.2.2 p.6 | 🟡 | README §5.2 | |
-| P10 | **Data creation**: where the data comes from / how it was generated, **row count per table** | §4.2.3 p.6 | ❌ | After the data generator | |
-| P11 | **≥10 features with their SQL/NoSQL** and what happens after they run: **≥5 user/operator** (the most used ones), **≥5 analysis** (complex, decision value, **≥1 NoSQL**). Write SQL even if an ORM is used | §4.2.3 p.6 | 🟡 | [sql-features.md](sql-features.md): 7 user features ✅, 0/5 analysis | |
-| P12 | **Optimization** of the most complex / slowest of those queries: what was analysed (e.g. comparing SQL versions), which **indexes** (with syntax), how much faster. Needs a lot of data (「幾百萬筆」) | §4.2.3 p.6–7 | ❌ | [performance.md](performance.md); one experiment prepared (`v_debt_status`) | |
+| P10 | **Data creation**: where the data comes from / how it was generated, **row count per table** | §4.2.3 p.6 | 🟡 | Data sources and all 15 table counts documented in docs/data-generation.md; report integration pending | |
+| P11 | **≥10 features with their SQL/NoSQL** and what happens after they run: **≥5 user/operator** (the most used ones), **≥5 analysis** (complex, decision value, **≥1 NoSQL**). Write SQL even if an ORM is used | §4.2.3 p.6 | 🟡 | 7 user features and 4 PostgreSQL analysis queries documented; MongoDB A5 pending | |
+| P12 | **Optimization** of the most complex / slowest of those queries: what was analysed (e.g. comparing SQL versions), which **indexes** (with syntax), how much faster. Needs a lot of data (「幾百萬筆」) | §4.2.3 p.6–7 | 🟡 | A2 benchmark completed; 45.14% median execution time reduction; report integration pending | |
 | P13 | **Transactions and concurrency**: where needed and how handled | §4.2.3 p.7 | 🟡 | [concurrency.md](concurrency.md), [rules.md](rules.md): material ready, report text TODO | |
 | P14 | **Division of work**, and **one reflection paragraph per member** | §4.2.4 p.7 | ❌ | | |
 
