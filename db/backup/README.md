@@ -13,8 +13,8 @@ The files are stored in plain git (not Git LFS), so any clone has them without e
 The files are committed **once, for the final submission**. Every committed copy stays in git history forever
 (~230 MB each), so don't commit them earlier.
 
-Until then the latest copy is in commit `801b356` on `feature/package-a`. Copy it to a folder outside the repo, so it
-can't be committed by accident:
+Until then the latest copy is in commit `801b356`, which is in `main`'s history (merged with PR #4). Copy it to a
+folder outside the repo, so it can't be committed by accident:
 
 ```bash
 OLD=~/splitmate-backup; mkdir -p $OLD
@@ -22,8 +22,6 @@ for f in splitmate.dump.part-aa splitmate.dump.part-ab splitmate.dump.part-ac mo
   git show 801b356:db/backup/$f > $OLD/$f
 done
 ```
-
-Keep that branch, or this copy, until the submission: once no branch points to `801b356`, git can delete it.
 
 ## Restoring
 

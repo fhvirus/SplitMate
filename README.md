@@ -46,13 +46,14 @@ Users create or join groups and record shared expenses, repayments and currency 
 - [ ] Later (decisions D3/D4): FX cross rates via EUR (`services/fx.py`); suggestions and charts in the base currency
 
 **Data and performance**
-- [x] Real ECB daily exchange rates (`db/seed/load_rates.py`)
-- [x] Data generator (`db/seed/`): 1M `expenses`, how to rerun in [docs/data-generation.md](docs/data-generation.md#reproduce)
 - [ ] Generated exchanges (`db/seed/generate.py`): use the real ECB rate for the date instead of a random EUR→USD
   rate of 1.00–1.20
-- [x] Indexes for specific queries, with `EXPLAIN ANALYZE` before and after, and 2+ versions of the slowest query → `docs/performance.md`
-- [ ] Backups: made and restore-tested. After the last schema change, rebuild them on the final schema and commit them
-  once ([db/backup/README.md](db/backup/README.md#making-the-final-backup))
+- [ ] Backups: after the last schema change, rebuild them on the final schema and commit them
+  ([db/backup/README.md](db/backup/README.md#making-the-final-backup)). The first backup (~230 MB) is already in
+  `main`'s history (commit `801b356`, merged with PR #4), so committing the rebuilt one roughly doubles what a clone
+  downloads, to ~440 MB (measured; git can't compress one dump against the other). Decide as a team: commit the
+  rebuild anyway, or submit the merged one and note in the report that its schema is older (it has the old
+  `idx_allocations_debt` and allows 4-decimal currencies)
 
 **NoSQL (MongoDB)**
 - [ ] Design of the `activity_logs` documents (page views, searches, actions)
@@ -72,13 +73,7 @@ Users create or join groups and record shared expenses, repayments and currency 
 - [ ] Set a real `JWT_SECRET` on the demo laptop. The default `dev-only-secret-change-me` is public, so anyone who can reach the app can sign a login token for any user, operators too.
   Fix: put `JWT_SECRET=<output of openssl rand -hex 32>` in `.env`. Changing it logs everyone out.
 
-**Team decisions**
-- [ ] Keep `expenses.amount` (controlled redundancy), or drop it
-- [ ] Does an exchange always need 2 people? (The proposal says 「至多兩位」.)
-
 **Minor (if time allows)**
-- [ ] Ratio weights: reject more than 4 decimals (`schemas.Weight`, `decimal_places=4`). Today `1.23456` is stored as `1.2346`,
-  so re-sending the original form looks like a money edit (a wrong 409 on an expense with repayments).
 - [ ] Soft-deleting an expense doesn't lock its members' rows, so a leave at that exact moment can miss the change in balance
   (`shortcut:` note in `db/constraints.sql`, R11).
 
@@ -89,7 +84,8 @@ Users create or join groups and record shared expenses, repayments and currency 
 - [x] D1: an expense with repayments: only title, date, category and notes can change
 - [x] D2: balances come from unpaid debts (original mode, and pre-switch records), plus simplified-mode records
 - [x] D3: settlement suggestions per currency, for now
-- [x] D5: an expense with repayments can't be deleted (R8); members who left can't be on new records (R3)
+- [x] D5: an expense with repayments can't be deleted (R8); members who left can't be on new records (R3);
+  keep `expenses.amount` (controlled redundancy, R1); an exchange is always between exactly 2 members
 - [x] D6: leaving needs a zero balance in every currency, and in original mode no unpaid debts (R11)
 
 **Database**
@@ -97,7 +93,15 @@ Users create or join groups and record shared expenses, repayments and currency 
 - [x] Consistency rules R1–R11, enforced by triggers, each with tests (`db/constraints.sql`, `db/tests/`, [docs/rules.md](docs/rules.md))
 - [x] Locks so that two people saving at the same time can't break a rule ([docs/concurrency.md](docs/concurrency.md))
 - [x] Reference data: 12 currencies, 12 categories (`db/seed/reference_data.sql`)
-- [x] Baseline indexes on foreign keys (`db/indexes.sql`)
+- [x] Baseline indexes on foreign keys, plus covering indexes for debt sums (`db/indexes.sql`, [docs/performance.md](docs/performance.md))
+- [x] Money checks match the column sizes: ratio weights at most 4 decimals, currencies at most 2
+
+**Data and performance**
+- [x] Real ECB daily exchange rates (`db/seed/load_rates.py`)
+- [x] Data generator: 1M `expenses`, ~12M rows in all, plus 100k MongoDB logs; how to rerun: [docs/data-generation.md](docs/data-generation.md#reproduce)
+- [x] Analysis queries A1–A4 ([docs/sql-features.md](docs/sql-features.md))
+- [x] A2 optimization: 2 SQL versions × with/without indexes, reproducible with `db/analysis/run_benchmark.sh` ([docs/performance.md](docs/performance.md))
+- [x] Backups made and restore-tested ([db/backup/README.md](db/backup/README.md))
 
 **Backend**
 - [x] Whole stack in Docker Compose, with hot reload and memory caps
@@ -108,7 +112,8 @@ Users create or join groups and record shared expenses, repayments and currency 
 - [x] Balances per currency plus a total per member in the base currency; debt list with a status filter; settlement suggestions
 - [x] My records across groups (`GET /me/records`)
 - [x] `audit_logs` rows for groups, expenses and repayments, in the same transaction
-- [x] Activity log: one MongoDB document per API request (`backend/app/logging_mw.py`)
+- [x] Activity log: one MongoDB document per API request (`backend/app/logging_mw.py`); a stalled Mongo can't hang requests (500 ms timeout)
+- [x] The API reconnects after a Postgres restart (pooled connections are checked before use)
 
 **Tests**
 - [x] `pytest` with a throwaway database, run by GitHub Actions on every push
