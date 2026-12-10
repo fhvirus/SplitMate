@@ -23,10 +23,15 @@ pool = ConnectionPool(
     min_size=1,
     max_size=10,
     kwargs={"row_factory": dict_row},
+    # Test each connection before handing it out (one round trip): after a
+    # Postgres restart the pooled ones are dead, and the next request got a 500.
+    check=ConnectionPool.check_connection,
     open=False,
 )
 
-mongo = MongoClient(settings.mongo_url, serverSelectionTimeoutMS=500, connectTimeoutMS=500)
+# timeoutMS caps every operation, not just connecting: a stalled Mongo must not
+# hang API requests (each one waits for its log insert).
+mongo = MongoClient(settings.mongo_url, timeoutMS=500)
 mongo_db = mongo[settings.mongo_db]
 
 

@@ -85,6 +85,7 @@ def test_several_payers(client, trio):
     ({"category_id": 999}, "Unknown or inactive category"),
     ({"currency": "JPY", "amount": "10.5"}, "decimal places"),
     ({"amount": "1000000000000"}, "less than"),  # too big for NUMERIC(14,2): 422, not 500
+    ({"method": "ratio", "splits": "WEIGHT_5_DECIMALS"}, "4 decimal places"),  # NUMERIC(10,4) would round it
 ])
 def test_create_rejects_bad_input(client, trio, kw, message):
     t = trio()
@@ -93,6 +94,7 @@ def test_create_rejects_bad_input(client, trio, kw, message):
         "EXACT_WRONG_TOTAL": [{"user_id": a, "owed_amount": "100"}, {"user_id": b, "owed_amount": "100"}],
         "PAID_TOO_LITTLE": [{"user_id": a, "paid_amount": "100"}],
         "SAME_PAYER_TWICE": [{"user_id": a, "paid_amount": "150"}, {"user_id": a, "paid_amount": "150"}],
+        "WEIGHT_5_DECIMALS": [{"user_id": a, "weight": "1.23456"}, {"user_id": b, "weight": "1"}],
     }
     kw = {k: special.get(v, v) if isinstance(v, str) else v for k, v in kw.items()}
     if "currency" in kw and kw["currency"] == "JPY":

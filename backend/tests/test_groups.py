@@ -1,5 +1,7 @@
 """Groups and membership (backend: routers/groups.py, deps.require_member)."""
 
+import pytest
+
 
 def audit_actions(db, group_id):
     return [r["action"] for r in db.execute(
@@ -14,10 +16,21 @@ def test_create_group_makes_creator_a_member_and_logs_it(client, db, make_user, 
     assert audit_actions(db, gid) == ["create"]
 
 
-def test_create_group_unknown_currency(client, make_user):
+@pytest.mark.parametrize("code", ["XXX", "ABCD"])  # ABCD is too long for CHAR(3): was a 500
+def test_create_group_unknown_currency(client, make_user, code):
     u = make_user()
-    r = client.post("/api/groups", headers=u["headers"], json={"group_name": "G", "base_currency": "XXX"})
-    assert r.status_code == 422
+    r = client.post("/api/groups", headers=u["headers"], json={"group_name": "G", "base_currency": code})
+    assert r.status_code == 422 and "Unknown or inactive currency" in r.json()["detail"]
+
+
+def test_create_group_inactive_currency(client, db, make_user):
+    u = make_user()
+    db.execute("UPDATE currencies SET is_active = FALSE WHERE code = 'THB'")
+    try:
+        r = client.post("/api/groups", headers=u["headers"], json={"group_name": "G", "base_currency": "THB"})
+    finally:
+        db.execute("UPDATE currencies SET is_active = TRUE WHERE code = 'THB'")
+    assert r.status_code == 422 and "inactive currency" in r.json()["detail"]
 
 
 def test_non_member_cannot_see_group(client, make_user, make_group):

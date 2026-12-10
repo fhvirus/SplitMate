@@ -71,6 +71,11 @@ SELECT pg_temp.expect_fail('R3 non-member (dave) as splitter', $q$
     INSERT INTO expense_splits (expense_id, user_id, owed_amount) VALUES (1, 4, 10);
 $q$);
 
+-- currencies: the money columns are NUMERIC(…,2) --------------------------
+SELECT pg_temp.expect_fail('currency with 3 decimals would be rounded', $q$
+    INSERT INTO currencies (code, name, minor_unit) VALUES ('KWD', 'Kuwaiti Dinar', 3);
+$q$);
+
 -- R4: one-way mode switch --------------------------------------------------
 SELECT pg_temp.expect_fail('R4 simplified -> original', $q$
     UPDATE groups SET settlement_mode = 'original' WHERE group_id = '00000000-0000-0000-0000-00000000000b';

@@ -27,7 +27,7 @@ from it, so the final report can describe the system as built. Decisions are in
 | Enum values | Capitalised (`Original`, `Equal`, `User`, `Market`, …) | Lowercase (`original`, `equal`, `user`, `market`, …) |
 | `EXPENSE_SPLITTER.Weight` | "only used by Ratio" | Not enforced: there is no CHECK linking `weight` to `split_method` |
 | `AUDIT_LOG.Action` | {Create, Update, Delete, …} | Also `restore`, `join`, `leave` and `switch` |
-| `CURRENCY.Minor_unit` | 0–4 | CHECK allows 0–4, but every amount column is `NUMERIC(14,2)`, so a currency with 3 or 4 decimals (e.g. KWD) can't be stored exactly. All seeded currencies use 0 or 2. Operators should not add 3- or 4-decimal currencies unless the money columns are widened |
+| `CURRENCY.Minor_unit` | 0–4 | CHECK allows only 0–2: every amount column is `NUMERIC(14,2)`, so a 3-decimal currency (e.g. KWD) would be rounded silently. Widen the money columns first to allow more |
 | Table names | `USER`, `GROUP`, `EXPENSE_SPLITTER`, … | `users`, `groups`, `expense_splits`, … (the reserved-word reason is given in the proposal) |
 
 ## 3. Code issues found during the check (not proposal mismatches)

@@ -5,6 +5,7 @@ import os
 import random
 import sys
 import uuid
+from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -36,9 +37,16 @@ def reserve_ids(cur, table, column, count):
 
 
 
-def generate_extra_records(cur, rng, expenses, debt_rows, group_info, currencies):
+def generate_extra_records(cur, rng, expenses, payer_rows, split_rows, group_info, currencies):
     expense_map = {e[0]: e for e in expenses}
     group_map = {g[0]: g for g in group_info}
+
+    payers_of = defaultdict(list)
+    for eid, uid, amount in payer_rows:
+        payers_of[eid].append({"user_id": uid, "paid_amount": amount})
+    splits_of = defaultdict(list)
+    for eid, uid, amount, _weight in split_rows:
+        splits_of[eid].append({"user_id": uid, "owed_amount": amount})
 
     repayments = []
     allocations = []
@@ -141,30 +149,7 @@ def generate_extra_records(cur, rng, expenses, debt_rows, group_info, currencies
             continue
 
         eid, day, currency = e[0], e[3], e[4]
-
-        cur.execute("""
-            SELECT user_id, paid_amount
-            FROM expense_payers
-            WHERE expense_id = %s
-        """, (eid,))
-
-        payers = [
-            {"user_id": uid, "paid_amount": amount}
-            for uid, amount in cur.fetchall()
-        ]
-
-        cur.execute("""
-            SELECT user_id, owed_amount
-            FROM expense_splits
-            WHERE expense_id = %s
-        """, (eid,))
-
-        splits = [
-            {"user_id": uid, "owed_amount": amount}
-            for uid, amount in cur.fetchall()
-        ]
-
-        debts = generate_debts(payers, splits)
+        debts = generate_debts(payers_of[eid], splits_of[eid])
 
         if debts:
             debt = rng.choice(debts)
@@ -249,6 +234,8 @@ def generate_extra_records(cur, rng, expenses, debt_rows, group_info, currencies
         user_a, user_b = rng.sample(people, 2)
 
         # Synthetic manual EUR/USD exchange.
+        # TODO: use the ECB EUR->USD rate on or before `day` (already in
+        # exchange_rates) plus a small spread, instead of a random 1.00-1.20.
         from_currency = "EUR"
         to_currency = "USD"
         from_amount = Decimal(rng.randint(20, 300))
@@ -700,7 +687,7 @@ def main():
                 )
 
                 generate_extra_records(
-                    cur, rng, expenses, debt_rows,
+                    cur, rng, expenses, payer_rows, split_rows,
                     group_info, currencies,
                 )
 

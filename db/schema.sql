@@ -17,7 +17,7 @@ BEGIN;
 CREATE TABLE currencies (
     code        CHAR(3)      PRIMARY KEY CHECK (code ~ '^[A-Z]{3}$'),  -- ISO 4217
     name        VARCHAR(50)  NOT NULL,
-    minor_unit  SMALLINT     NOT NULL DEFAULT 2 CHECK (minor_unit BETWEEN 0 AND 4),
+    minor_unit  SMALLINT     NOT NULL DEFAULT 2 CHECK (minor_unit BETWEEN 0 AND 2),  -- money columns are NUMERIC(…,2)
     is_active   BOOLEAN      NOT NULL DEFAULT TRUE
 );
 

@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 
 # Limits match the DB columns, so too-large input is a 422, not a DB error (500).
 Money = Annotated[Decimal, Field(gt=0, lt=Decimal("1e12"))]   # NUMERIC(14,2); sent/returned as strings
-Weight = Annotated[Decimal, Field(gt=0, lt=Decimal("1e6"))]   # NUMERIC(10,4)
+Weight = Annotated[Decimal, Field(gt=0, lt=Decimal("1e6"), decimal_places=4)]   # NUMERIC(10,4): more decimals would be rounded
 Id = Annotated[int, Field(ge=1, le=2**63 - 1)]                # BIGINT id (user, debt, …)
 CurrencyCode = str
 

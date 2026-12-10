@@ -43,7 +43,7 @@ repo** during development; ask the team for the folder. Copy what the report nee
 | R5 | Indexes | §3.2.1 p.4 | ✅ | Baseline and two additional indexes; docs/performance.md | |
 | R6 | Transaction management and concurrency control | §3.2.1 p.4 | ✅ | One transaction per request, triggers R1–R11, locks, optimistic locking: [concurrency.md](concurrency.md), [rules.md](rules.md) | |
 | R7 | Avoid destroying data by mistake: think about a status / "deleted" flag instead of `DELETE`, and about `ON DELETE CASCADE` | §3.2.1 p.4 (footnote 1) | ✅ | Soft delete (`is_deleted`), users have `status`, leaving keeps the row; `ON DELETE CASCADE` only from an expense to its own payers/splits/debts and from a repayment to its own allocations; both parents are only soft-deleted | |
-| R8 | **Database backup** files in the GitHub repo | §4.1 p.5 | 🟡 | PostgreSQL and MongoDB backups ready in db/backup/; GitHub push pending | |
+| R8 | **Database backup** files in the GitHub repo | §4.1 p.5 | 🟡 | Backups made and restore-tested; committed once at final submission to keep git history small: [db/backup/README.md](../db/backup/README.md) | |
 
 ## 3. NoSQL database
 

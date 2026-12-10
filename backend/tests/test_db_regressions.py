@@ -1,5 +1,5 @@
 """DB rules seen from outside: COMMIT failures -> 422, and regressions around
-cross-currency repayments and the mode switch (direct SQL on the test DB)."""
+cross-currency repayments, the mode switch and a database restart (direct SQL on the test DB)."""
 
 import psycopg
 import pytest
@@ -115,3 +115,13 @@ def test_new_allocations_still_blocked_after_switch(debt_of_100, db):
     db.execute("UPDATE groups SET settlement_mode = 'simplified' WHERE group_id = %s", (d["group_id"],))
     with pytest.raises(psycopg.errors.CheckViolation, match="original-mode"):
         _repay(db, d["group_id"], d["bob"], d["alice"], "TWD", [(d["debt_id"], 50, 50)])
+
+
+def test_first_request_after_database_restart_works(client, register, db):
+    """A Postgres restart closes the app's pooled connections. The pool must
+    notice and reconnect, not hand a dead connection to the next request (500)."""
+    alice = register("alice")
+    assert client.get("/api/auth/me", headers=alice.headers).status_code == 200
+    db.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+               "WHERE datname = current_database() AND pid <> pg_backend_pid()")
+    assert client.get("/api/auth/me", headers=alice.headers).status_code == 200

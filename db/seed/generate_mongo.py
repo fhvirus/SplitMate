@@ -120,6 +120,8 @@ def main():
             if method == "POST":
                 duration *= 1.8
 
+            # TODO: hours are uniform, so A5 "at what hours" shows a flat line.
+            # Pick the hour with weights (e.g. evening peak), then random min/sec.
             at = now - timedelta(
                 seconds=rng.randint(0, 180 * 86400)
             )
