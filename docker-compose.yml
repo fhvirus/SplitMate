@@ -42,6 +42,7 @@ services:
       retries: 10
     mem_limit: ${PG_MEM_LIMIT:-1g}
     cpus: 2
+    shm_size: 256mb   # parallel queries on the 1M-row data need more than Docker's 64 MB default
 
   mongo:
     image: mongo:7

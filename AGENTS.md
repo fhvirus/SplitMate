@@ -146,7 +146,7 @@ Full text: [docs/decisions.md](docs/decisions.md). Where the repo differs from t
 | D2 | Balances = unpaid debts (original mode, and pre-switch records) + raw simplified-mode records (`v_member_balances`) |
 | D3 | Settlement suggestions are per currency (greedy matching, `services/settlement._match`) |
 | D4 | Base-currency totals use the latest stored rate (direct or inverse pair). EUR cross rates and exchanges come later. |
-| D5 | Keep R8 (can't delete an expense with repayments) and R3 (members who left can't be on new records) |
+| D5 | Keep R8 (can't delete an expense with repayments) and R3 (members who left can't be on new records); keep `expenses.amount` (R1); an exchange is always between 2 members |
 | D6 / R11 | Leave only with a zero balance in every currency; in original mode, also no unpaid debts owed by or to you |
 
 Other settled points:
@@ -164,15 +164,17 @@ Other settled points:
   - repayments (`insert_repayment()` is reusable);
   - balances, debts, suggestions, `/me/records`;
   - DB rules R1–R11 and the concurrency locks.
+- **Built (data and performance):**
+  - ECB rates loader, data generator (1M expenses), synthetic Mongo logs:
+    [docs/data-generation.md](docs/data-generation.md);
+  - analysis queries A1–A4 and the A2 index/rewrite benchmark: [docs/performance.md](docs/performance.md);
+  - backups: made and restore-tested, committed once at final submission ([db/backup/README.md](db/backup/README.md)).
 - **Not built** (stubs return 501 `TODO: …`):
   - transfers (`routers/transfers.py`; R9 is ready in the DB);
   - exchanges;
   - operator `/admin/*`.
 - **Not started:**
-  - MongoDB event design and analysis queries;
-  - data generator (≥1M expenses);
-  - performance and index work;
-  - backups;
+  - MongoDB: richer events and the analysis query (A5);
   - most frontend pages.
 - **Open list:** the README [TODO](README.md#todo).
 

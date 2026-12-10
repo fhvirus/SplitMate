@@ -1,0 +1,34 @@
+                                                                  QUERY PLAN                                                                   
+-----------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=169238.76..169240.58 rows=731 width=68) (actual time=675.981..675.993 rows=25 loops=1)
+   Sort Key: (((date_trunc('month'::text, (e.expense_date)::timestamp with time zone)))::date)
+   Sort Method: quicksort  Memory: 26kB
+   Buffers: shared hit=259 read=15685, temp read=7349 written=7366
+   ->  GroupAggregate  (cost=154178.40..169203.98 rows=731 width=68) (actual time=551.319..675.966 rows=25 loops=1)
+         Group Key: (date_trunc('month'::text, (e.expense_date)::timestamp with time zone))
+         Buffers: shared hit=256 read=15685, temp read=7349 written=7366
+         ->  Sort  (cost=154178.40..156678.40 rows=1000000 width=20) (actual time=547.256..597.634 rows=1000000 loops=1)
+               Sort Key: (date_trunc('month'::text, (e.expense_date)::timestamp with time zone)), e.currency
+               Sort Method: external merge  Disk: 29432kB
+               Buffers: shared hit=256 read=15685, temp read=7349 written=7366
+               ->  Hash Join  (cost=693.00..34010.56 rows=1000000 width=20) (actual time=9.544..308.840 rows=1000000 loops=1)
+                     Hash Cond: (e.group_id = g.group_id)
+                     Buffers: shared hit=250 read=15685
+                     ->  Seq Scan on expenses e  (cost=0.00..25692.00 rows=1000000 width=24) (actual time=6.245..132.336 rows=1000000 loops=1)
+                           Filter: (NOT is_deleted)
+                           Buffers: shared hit=96 read=15596
+                     ->  Hash  (cost=443.00..443.00 rows=20000 width=20) (actual time=3.238..3.239 rows=20000 loops=1)
+                           Buckets: 32768  Batches: 1  Memory Usage: 1272kB
+                           Buffers: shared hit=154 read=89
+                           ->  Seq Scan on groups g  (cost=0.00..443.00 rows=20000 width=20) (actual time=0.015..1.736 rows=20000 loops=1)
+                                 Buffers: shared hit=154 read=89
+ Planning:
+   Buffers: shared hit=290 read=13
+ Planning Time: 2.144 ms
+ JIT:
+   Functions: 18
+   Options: Inlining false, Optimization false, Expressions true, Deforming true
+   Timing: Generation 0.496 ms, Inlining 0.000 ms, Optimization 0.231 ms, Emission 5.982 ms, Total 6.709 ms
+ Execution Time: 687.824 ms
+(30 rows)
+

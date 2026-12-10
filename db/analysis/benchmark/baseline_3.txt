@@ -1,0 +1,72 @@
+                                                                                           QUERY PLAN                                                                                            
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=31355679.63..31355679.75 rows=50 width=92) (actual time=5549.692..5558.950 rows=50 loops=1)
+   Buffers: shared hit=8509820 read=246070, temp read=42831 written=43039
+   ->  Sort  (cost=31355679.63..31356279.63 rows=240000 width=92) (actual time=5414.021..5423.276 rows=50 loops=1)
+         Sort Key: (count(*)) DESC, (max((CURRENT_DATE - e.expense_date))) DESC, g.group_id, e_1.currency
+         Sort Method: top-N heapsort  Memory: 36kB
+         Buffers: shared hit=8509820 read=246070, temp read=42831 written=43039
+         ->  GroupAggregate  (cost=211208.76..31347707.00 rows=240000 width=92) (actual time=864.330..5411.700 rows=90333 loops=1)
+               Group Key: g.group_id, e_1.currency
+               Buffers: shared hit=8509817 read=246070, temp read=42831 written=43039
+               ->  Nested Loop Left Join  (cost=211208.76..31331013.84 rows=608585 width=90) (actual time=864.275..5213.486 rows=1379655 loops=1)
+                     Filter: ((d.amount - COALESCE((sum(a.applied_amount)), 0.00)) > '0'::numeric)
+                     Rows Removed by Filter: 448572
+                     Buffers: shared hit=8509817 read=246070, temp read=42831 written=43039
+                     ->  Merge Join  (cost=211191.87..448366.19 rows=1825753 width=66) (actual time=864.251..1472.844 rows=1828227 loops=1)
+                           Merge Cond: (e_1.group_id = g.group_id)
+                           Buffers: shared hit=17030 read=51971, temp read=42831 written=43039
+                           ->  Gather Merge  (cost=211182.97..423822.00 rows=1825753 width=46) (actual time=864.205..1281.480 rows=1828227 loops=1)
+                                 Workers Planned: 2
+                                 Workers Launched: 2
+                                 Buffers: shared hit=258 read=48732, temp read=42831 written=43039
+                                 ->  Sort  (cost=210182.95..212084.78 rows=760730 width=46) (actual time=854.986..1009.210 rows=609409 loops=3)
+                                       Sort Key: e_1.group_id, e_1.currency, d.debtor_id
+                                       Sort Method: external merge  Disk: 34368kB
+                                       Buffers: shared hit=258 read=48732, temp read=42831 written=43039
+                                       Worker 0:  Sort Method: external merge  Disk: 34896kB
+                                       Worker 1:  Sort Method: external merge  Disk: 34552kB
+                                       ->  Parallel Hash Join  (cost=65150.08..112466.45 rows=760730 width=46) (actual time=458.342..595.496 rows=609409 loops=3)
+                                             Hash Cond: (d.expense_id = e_1.expense_id)
+                                             Buffers: shared hit=156 read=48732, temp read=29854 written=30020
+                                             ->  Parallel Seq Scan on debt_items d  (cost=0.00..26143.38 rows=869938 width=30) (actual time=0.025..69.246 rows=695951 loops=3)
+                                                   Buffers: shared read=17444
+                                             ->  Parallel Hash  (cost=57748.58..57748.58 rows=364360 width=40) (actual time=323.011..323.128 rows=291943 loops=3)
+                                                   Buckets: 131072  Batches: 16  Memory Usage: 5376kB
+                                                   Buffers: shared hit=96 read=31288, temp read=9740 written=16672
+                                                   ->  Parallel Hash Join  (cost=29318.17..57748.58 rows=364360 width=40) (actual time=227.543..287.727 rows=291943 loops=3)
+                                                         Hash Cond: (e_1.expense_id = e.expense_id)
+                                                         Buffers: shared hit=96 read=31288, temp read=9740 written=9808
+                                                         ->  Parallel Seq Scan on expenses e_1  (cost=0.00..19858.67 rows=416667 width=28) (actual time=0.024..30.758 rows=333333 loops=3)
+                                                               Filter: (NOT is_deleted)
+                                                               Buffers: shared hit=96 read=15596
+                                                         ->  Parallel Hash  (cost=22983.67..22983.67 rows=364360 width=12) (actual time=152.585..152.590 rows=291943 loops=3)
+                                                               Buckets: 262144  Batches: 8  Memory Usage: 7264kB
+                                                               Buffers: shared read=15692, temp written=3420
+                                                               ->  Parallel Seq Scan on expenses e  (cost=0.00..22983.67 rows=364360 width=12) (actual time=83.350..130.171 rows=291943 loops=3)
+                                                                     Filter: (expense_date < (CURRENT_DATE - 90))
+                                                                     Rows Removed by Filter: 41390
+                                                                     Buffers: shared read=15692
+                           ->  Index Scan using groups_pkey on groups g  (cost=0.29..1672.29 rows=20000 width=36) (actual time=0.021..43.572 rows=20000 loops=1)
+                                 Buffers: shared hit=16772 read=3239
+                     ->  Aggregate  (cost=16.89..16.90 rows=1 width=32) (actual time=0.002..0.002 rows=1 loops=1828227)
+                           Buffers: shared hit=8492787 read=194099
+                           ->  Nested Loop  (cost=0.85..16.89 rows=1 width=6) (actual time=0.002..0.002 rows=0 loops=1828227)
+                                 Buffers: shared hit=8492787 read=194099
+                                 ->  Index Scan using idx_allocations_debt on repayment_allocations a  (cost=0.42..8.44 rows=1 width=14) (actual time=0.001..0.001 rows=0 loops=1828227)
+                                       Index Cond: (debt_id = d.debt_id)
+                                       Buffers: shared hit=6091912 read=33210
+                                 ->  Index Scan using repayments_pkey on repayments r  (cost=0.42..8.44 rows=1 width=8) (actual time=0.002..0.002 rows=1 loops=640441)
+                                       Index Cond: (repayment_id = a.repayment_id)
+                                       Filter: (NOT is_deleted)
+                                       Buffers: shared hit=2400875 read=160889
+ Planning:
+   Buffers: shared hit=450 read=82
+ Planning Time: 8.896 ms
+ JIT:
+   Functions: 89
+   Options: Inlining true, Optimization true, Expressions true, Deforming true
+   Timing: Generation 1.915 ms, Inlining 84.814 ms, Optimization 100.790 ms, Emission 199.958 ms, Total 387.477 ms
+ Execution Time: 5569.715 ms
+(68 rows)
+

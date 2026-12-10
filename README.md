@@ -46,17 +46,20 @@ Users create or join groups and record shared expenses, repayments and currency 
 - [ ] Later (decisions D3/D4): FX cross rates via EUR (`services/fx.py`); suggestions and charts in the base currency
 
 **Data and performance**
-- [ ] Real ECB daily exchange rates (`db/seed/load_rates.py`)
-- [ ] Data generator (`db/seed/`): realistic users, groups and expenses, at least 1M rows in `expenses`.
-  Commit every ~10k expenses: the R1/R2 checks wait in memory until COMMIT (~9 per 4-person expense).
-  Expect ~1.8 ms per expense through the triggers, so ~30 min for 1M. If Postgres exits with code 137, set `PG_MEM_LIMIT=2g`.
-- [ ] Indexes for specific queries, with `EXPLAIN ANALYZE` before and after, and 2+ versions of the slowest query → `docs/performance.md`
-- [ ] Backups: `pg_dump` + `mongodump` into `db/backup/`
+- [x] Real ECB daily exchange rates (`db/seed/load_rates.py`)
+- [x] Data generator (`db/seed/`): 1M `expenses`, how to rerun in [docs/data-generation.md](docs/data-generation.md#reproduce)
+- [ ] Generated exchanges (`db/seed/generate.py`): use the real ECB rate for the date instead of a random EUR→USD
+  rate of 1.00–1.20
+- [x] Indexes for specific queries, with `EXPLAIN ANALYZE` before and after, and 2+ versions of the slowest query → `docs/performance.md`
+- [ ] Backups: made and restore-tested. After the last schema change, rebuild them on the final schema and commit them
+  once ([db/backup/README.md](db/backup/README.md#making-the-final-backup))
 
 **NoSQL (MongoDB)**
 - [ ] Design of the `activity_logs` documents (page views, searches, actions)
 - [ ] Richer events: search terms, which group or expense was opened
 - [ ] At least one analysis query on the logs
+- [ ] Synthetic logs (`db/seed/generate_mongo.py`): weight the hour of day. All hours are equally likely now, so the
+  "at what hours" analysis (A5) shows a flat line
 
 **Frontend**
 - [ ] Group page: records, balances, debts, suggestions, history
@@ -261,11 +264,12 @@ SplitMate/
 ├── .env.example                # optional overrides (copy to .env)
 ├── db/
 │   ├── schema.sql              # CREATE TABLE ... (single source of truth)
-│   ├── constraints.sql         # consistency triggers R1–R10 + views
+│   ├── constraints.sql         # consistency triggers R1–R11 + views
 │   ├── indexes.sql             # CREATE INDEX ... (benchmark in docs/performance.md)
-│   ├── seed/                   # reference data (done), rates + generator (TODO)
+│   ├── seed/                   # reference data, ECB rates loader, 1M-row data generator
+│   ├── analysis/               # analysis queries A1–A4, run_benchmark.sh, benchmark/ (EXPLAIN plans)
 │   ├── tests/                  # consistency_test.sql (DB rules; run through pytest)
-│   └── backup/                 # pg_dump + mongodump for submission (TODO)
+│   └── backup/                 # pg_dump + mongodump of the 1M-row data (committed for the final submission)
 ├── .github/workflows/test.yml # runs tests on every push / pull request
 ├── backend/
 │   ├── Dockerfile              # dev image: deps only, source is mounted
@@ -405,14 +409,23 @@ the Vite proxy (`/api`, `/docs`). On the first `docker compose up`, Postgres run
 - **Health check says `"mongo":"down"`:** the app still works; activity logging is skipped until Mongo is back.
 - **Make someone an operator:** `docker compose exec postgres psql -U splitmate -d splitmate -c "UPDATE users SET role='operator' WHERE email='you@example.com'"`, then log in again.
 - **Running the backend outside Docker** (optional): `cd backend && python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt`, set `DATABASE_URL=postgresql://splitmate:splitmate@localhost:5432/splitmate` and `MONGO_URL` (publish Mongo's port first), then `uvicorn app.main:app --reload`. `npm run dev` in `frontend/` proxies to `localhost:8000`.
-- `TODO`: `db/seed/generate.py` for the large demo data set.
+- **Large data set (1M expenses):** restore the backup (below), or generate it: [docs/data-generation.md](docs/data-generation.md#reproduce).
 
 ### Restoring from backup
 
+The backup is the 1M-expense benchmark data set. It restores into its own databases, `splitmate_bench` in both
+Postgres and MongoDB, so your dev data is untouched (~1 min). **The files are committed only for the final
+submission;** until then, get them as described in [db/backup/README.md](db/backup/README.md#not-committed-yet).
+
 ```bash
-pg_restore -d "$DATABASE_URL" db/backup/splitmate.dump
-mongorestore --uri "$MONGO_URL" db/backup/mongo/
+docker compose exec postgres createdb -U splitmate splitmate_bench
+cat db/backup/splitmate.dump.part-* | docker compose exec -T postgres pg_restore -U splitmate -d splitmate_bench --no-owner
+docker compose exec -T mongo mongorestore --archive --gzip < db/backup/mongo.archive.gz
 ```
+
+Then look at the data with `docker compose exec postgres psql -U splitmate -d splitmate_bench`; the app keeps using
+the small `splitmate` database. To restore again, first run `docker compose exec postgres dropdb -U splitmate splitmate_bench`.
+How the backup is made, and rebuilt after a schema change: [db/backup/README.md](db/backup/README.md#making-the-final-backup).
 
 ## 8. Demo walkthrough
 

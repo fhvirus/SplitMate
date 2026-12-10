@@ -1,0 +1,35 @@
+                                                                                  QUERY PLAN                                                                                  
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop Left Join  (cost=14.14..1581.40 rows=106 width=154) (actual time=0.154..3.364 rows=370 loops=1)
+   Buffers: shared hit=1836
+   ->  Nested Loop  (cost=5.25..636.15 rows=106 width=58) (actual time=0.102..0.862 rows=370 loops=1)
+         Buffers: shared hit=376
+         ->  Bitmap Heap Scan on expenses e  (cost=4.82..200.73 rows=51 width=28) (actual time=0.062..0.198 rows=74 loops=1)
+               Recheck Cond: (group_id = 'cc138836-1410-48a8-bf44-82660b2544a6'::uuid)
+               Filter: (NOT is_deleted)
+               Heap Blocks: exact=74
+               Buffers: shared hit=77
+               ->  Bitmap Index Scan on idx_expenses_group_date  (cost=0.00..4.81 rows=51 width=0) (actual time=0.042..0.042 rows=74 loops=1)
+                     Index Cond: (group_id = 'cc138836-1410-48a8-bf44-82660b2544a6'::uuid)
+                     Buffers: shared hit=3
+         ->  Index Scan using idx_debt_items_expense on debt_items d  (cost=0.43..8.50 rows=4 width=38) (actual time=0.006..0.007 rows=5 loops=74)
+               Index Cond: (expense_id = e.expense_id)
+               Buffers: shared hit=299
+   ->  Aggregate  (cost=8.89..8.90 rows=1 width=32) (actual time=0.006..0.006 rows=1 loops=370)
+         Buffers: shared hit=1460
+         ->  Nested Loop  (cost=0.85..8.89 rows=1 width=6) (actual time=0.005..0.005 rows=0 loops=370)
+               Buffers: shared hit=1460
+               ->  Index Only Scan using idx_allocations_debt_cover on repayment_allocations a  (cost=0.42..4.44 rows=1 width=14) (actual time=0.003..0.003 rows=0 loops=370)
+                     Index Cond: (debt_id = d.debt_id)
+                     Heap Fetches: 0
+                     Buffers: shared hit=1111
+               ->  Index Only Scan using idx_repayments_active_cover on repayments r  (cost=0.42..4.44 rows=1 width=8) (actual time=0.005..0.005 rows=1 loops=116)
+                     Index Cond: (repayment_id = a.repayment_id)
+                     Heap Fetches: 0
+                     Buffers: shared hit=349
+ Planning:
+   Buffers: shared hit=486
+ Planning Time: 5.327 ms
+ Execution Time: 3.716 ms
+(31 rows)
+
