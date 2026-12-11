@@ -35,7 +35,6 @@ def test_exchange_in_original_group_is_422(client, register, make_group, add_mem
     assert r.status_code == 422
 
 
-@spec
 def test_transfer_moves_debt_between_groups(client, register, make_group, add_member):
     alice, bob = register("alice"), register("bob")
     trip, flat = make_group(alice, group_name="Trip"), make_group(alice, group_name="Flat", settlement_mode="simplified")

@@ -171,9 +171,11 @@ def list_expenses(
     return _attach_people(conn, rows)
 
 
-@router.post("/groups/{group_id}/expenses", response_model=ExpenseDetailOut, status_code=201)
-def create_expense(group_id: UUID, body: ExpenseIn, user: CurrentUser, conn: Conn):
-    group = require_member(conn, group_id, user["user_id"])
+def insert_expense(conn: Connection, group_id: UUID, body: ExpenseIn, actor_id: int,
+                   transfer_id: UUID | None = None) -> int:
+    """Check and save one expense with payers, splits and debts; return its id.
+    Shared with the debt-transfer endpoint (the target-group half of a transfer)."""
+    group = require_member(conn, group_id, actor_id)
     # Read the mode with a lock (group_mode, FOR SHARE): a concurrent switch to
     # simplified waits for this save, or this save sees the new mode.
     group["settlement_mode"] = conn.execute("SELECT group_mode(%s) AS m", (group_id,)).fetchone()["m"]
@@ -182,16 +184,22 @@ def create_expense(group_id: UUID, body: ExpenseIn, user: CurrentUser, conn: Con
     expense_id = conn.execute(
         """
         INSERT INTO expenses (group_id, title, expense_date, currency, amount, split_method,
-                              category_id, notes, created_by)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                              category_id, notes, created_by, transfer_id)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         RETURNING expense_id
         """,
         (group_id, body.title, body.expense_date, body.currency, body.amount, body.split_method,
-         body.category_id, body.notes, user["user_id"]),
+         body.category_id, body.notes, actor_id, transfer_id),
     ).fetchone()["expense_id"]
     _write_money(conn, expense_id, group["settlement_mode"], payers, splits)
-    write_audit(conn, actor_id=user["user_id"], entity_type="expense", entity_id=expense_id,
+    write_audit(conn, actor_id=actor_id, entity_type="expense", entity_id=expense_id,
                 action="create", group_id=group_id, summary=body.model_dump())
+    return expense_id
+
+
+@router.post("/groups/{group_id}/expenses", response_model=ExpenseDetailOut, status_code=201)
+def create_expense(group_id: UUID, body: ExpenseIn, user: CurrentUser, conn: Conn):
+    expense_id = insert_expense(conn, group_id, body, user["user_id"])
     conn.execute("SET CONSTRAINTS ALL IMMEDIATE")  # run R1/R2 now, so the detail below is what gets committed
     return _detail(conn, expense_id)
 
