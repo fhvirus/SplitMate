@@ -136,8 +136,11 @@ LANGUAGE plpgsql AS $$
 BEGIN
     -- UPDATE OF fires even when the columns are only re-set to the same values
     -- (e.g. a notes edit); a member who has since left must not block that.
-    IF TG_OP = 'UPDATE' AND (NEW.group_id, NEW.payer_id, NEW.payee_id)
-                            IS NOT DISTINCT FROM (OLD.group_id, OLD.payer_id, OLD.payee_id) THEN
+    -- A change of money or a (un)delete moves both balances, so it needs both
+    -- people still in the group: someone who left could never settle it (R11).
+    IF TG_OP = 'UPDATE' AND (NEW.group_id, NEW.payer_id, NEW.payee_id, NEW.currency, NEW.amount, NEW.is_deleted)
+                            IS NOT DISTINCT FROM
+                            (OLD.group_id, OLD.payer_id, OLD.payee_id, OLD.currency, OLD.amount, OLD.is_deleted) THEN
         RETURN NEW;
     END IF;
     PERFORM assert_member(NEW.group_id, NEW.payer_id);
@@ -146,7 +149,7 @@ BEGIN
 END $$;
 
 CREATE TRIGGER repayment_parties_are_members
-    BEFORE INSERT OR UPDATE OF group_id, payer_id, payee_id ON repayments
+    BEFORE INSERT OR UPDATE OF group_id, payer_id, payee_id, currency, amount, is_deleted ON repayments
     FOR EACH ROW EXECUTE FUNCTION trg_member_repayment();
 
 -- ─────────────────────────── R4: one-way mode switch ────────────────────────
@@ -185,8 +188,11 @@ CREATE TRIGGER debt_original_only BEFORE INSERT ON debt_items
 CREATE FUNCTION trg_exchange_checks() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-    IF TG_OP = 'UPDATE' AND (NEW.group_id, NEW.user_a_id, NEW.user_b_id)
-                            IS NOT DISTINCT FROM (OLD.group_id, OLD.user_a_id, OLD.user_b_id) THEN
+    IF TG_OP = 'UPDATE' AND (NEW.group_id, NEW.user_a_id, NEW.user_b_id, NEW.from_currency, NEW.from_amount,
+                             NEW.to_currency, NEW.to_amount, NEW.is_deleted)
+                            IS NOT DISTINCT FROM
+                            (OLD.group_id, OLD.user_a_id, OLD.user_b_id, OLD.from_currency, OLD.from_amount,
+                             OLD.to_currency, OLD.to_amount, OLD.is_deleted) THEN
         RETURN NEW;  -- same as trg_member_repayment
     END IF;
     IF group_mode(NEW.group_id) <> 'simplified' THEN
@@ -199,7 +205,8 @@ BEGIN
 END $$;
 
 CREATE TRIGGER exchange_checks
-    BEFORE INSERT OR UPDATE OF group_id, user_a_id, user_b_id ON exchanges
+    BEFORE INSERT OR UPDATE OF group_id, user_a_id, user_b_id, from_currency, from_amount,
+                               to_currency, to_amount, is_deleted ON exchanges
     FOR EACH ROW EXECUTE FUNCTION trg_exchange_checks();
 
 -- ─────────────────────────── R6: allocations ────────────────────────────────
@@ -326,7 +333,19 @@ CREATE TRIGGER repayment_restore AFTER UPDATE OF is_deleted ON repayments
 
 CREATE FUNCTION trg_expense_delete_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
+DECLARE
+    u BIGINT;
 BEGIN
+    -- R3: (un)deleting moves the balances of everyone on the expense, so they
+    -- must all still be in the group (someone who left could never settle it).
+    -- assert_member locks their membership rows, so a concurrent leave waits (R11).
+    IF NEW.is_deleted IS DISTINCT FROM OLD.is_deleted THEN
+        FOR u IN SELECT user_id FROM expense_payers WHERE expense_id = NEW.expense_id
+                 UNION SELECT user_id FROM expense_splits WHERE expense_id = NEW.expense_id
+                 ORDER BY 1 LOOP
+            PERFORM assert_member(NEW.group_id, u);
+        END LOOP;
+    END IF;
     IF NEW.is_deleted AND NOT OLD.is_deleted AND EXISTS (
         SELECT 1 FROM debt_items d
         JOIN repayment_allocations a ON a.debt_id = d.debt_id
@@ -501,8 +520,6 @@ GROUP BY group_id, user_id, currency;
 -- A member who left can't be on new records (R3), so they could never settle
 -- up afterwards. Runs after the row is locked: a running save that involves
 -- this member (R3 holds FOR SHARE on the row) finishes first and is counted.
--- shortcut: soft-deleting an expense doesn't lock its members' rows, so a
--- leave at that exact moment can miss the change; lock them there if it matters.
 CREATE FUNCTION trg_leave_needs_zero_balance() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE

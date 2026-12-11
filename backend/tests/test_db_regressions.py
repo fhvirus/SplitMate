@@ -115,3 +115,51 @@ def test_new_allocations_still_blocked_after_switch(debt_of_100, db):
     db.execute("UPDATE groups SET settlement_mode = 'simplified' WHERE group_id = %s", (d["group_id"],))
     with pytest.raises(psycopg.errors.CheckViolation, match="original-mode"):
         _repay(db, d["group_id"], d["bob"], d["alice"], "TWD", [(d["debt_id"], 50, 50)])
+
+
+# ── a member who left can't get a new balance (audit 2026-12-10) ─────────────
+# Deleting or re-pricing a record moves the balances of everyone on it. Someone
+# who left could never settle that (R3 keeps them off new records), so R3 now
+# also covers these changes.
+
+def _left_after_repaying(client, trio):
+    from .test_balances import expense
+    t = trio(mode="simplified")
+    e = expense(client, t, 20, splitters="ab")                       # bob owes alice 10
+    r = client.post(f"/api/groups/{t['group']}/repayments", headers=t["b"]["headers"], json={
+        "payer_id": t["b"]["user_id"], "payee_id": t["a"]["user_id"], "currency": "TWD",
+        "amount": "10", "repayment_date": "2026-12-02", "allocations": []}).json()
+    assert client.delete(f"/api/groups/{t['group']}/members/me", headers=t["b"]["headers"]).status_code == 204
+    return t, e, r
+
+
+def test_left_member_blocks_deleting_their_repayment_or_expense(client, trio):
+    t, e, r = _left_after_repaying(client, trio)
+    h = t["a"]["headers"]
+    for url in (f"/api/repayments/{r['repayment_id']}", f"/api/expenses/{e['expense_id']}"):
+        d = client.delete(url, headers=h)
+        assert d.status_code == 422 and "not a current member" in d.json()["detail"], url
+
+
+def test_left_member_blocks_repricing_but_not_notes(client, trio):
+    t, _, r = _left_after_repaying(client, trio)
+    url, h = f"/api/repayments/{r['repayment_id']}", t["a"]["headers"]
+    body = {"payer_id": t["b"]["user_id"], "payee_id": t["a"]["user_id"], "currency": "TWD",
+            "repayment_date": "2026-12-02", "allocations": []}
+    assert client.put(url, headers=h, json={**body, "amount": "10", "notes": "cash", "version": 1}).status_code == 200
+    assert client.put(url, headers=h, json={**body, "amount": "5", "version": 2}).status_code == 422
+
+
+def test_left_member_blocks_deleting_their_exchange(client, trio):
+    t = trio(mode="simplified")
+    x = client.post(f"/api/groups/{t['group']}/exchanges", headers=t["a"]["headers"], json={
+        "user_a_id": t["a"]["user_id"], "user_b_id": t["c"]["user_id"], "from_currency": "TWD", "from_amount": "320",
+        "to_currency": "USD", "to_amount": "10", "rate_source": "manual", "exchange_date": "2026-12-02"}).json()
+    # carol's TWD/USD balances aren't 0, so she settles both with alice before leaving
+    for cur, amt, payer, payee in (("TWD", "320", "c", "a"), ("USD", "10", "a", "c")):
+        assert client.post(f"/api/groups/{t['group']}/repayments", headers=t["a"]["headers"], json={
+            "payer_id": t[payer]["user_id"], "payee_id": t[payee]["user_id"], "currency": cur, "amount": amt,
+            "repayment_date": "2026-12-03", "allocations": []}).status_code == 201
+    assert client.delete(f"/api/groups/{t['group']}/members/me", headers=t["c"]["headers"]).status_code == 204
+    assert client.delete(f"/api/exchanges/{x['exchange_id']}", headers=t["a"]["headers"]).status_code == 422
+

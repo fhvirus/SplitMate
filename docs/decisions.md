@@ -73,8 +73,9 @@ currency from the latest stored rate, proposal 1.2.3), debt list, and suggestion
 - **Members who have left can't be added to new records** (rule R3). Their old records stay.
   This also means that changing the payers or splits of an expense that includes someone who has left fails,
   because the payers and splits are inserted again and R3 checks every insert.
-  For a repayment, R3 runs only when the payer or payee changes, so its date, notes and amounts can still be edited
-  after one of them has left.
+  For a repayment or exchange, only the date and notes can still be edited after one of its people has left.
+  Changing its amounts or people, or deleting it, is rejected (2026-12-10 audit), and so is deleting an expense
+  that includes someone who left: it would give them a balance they can no longer settle (see D6).
 - **An expense with repayments can't be deleted** (rule R8). Delete the repayments first.
 - **`expenses.amount` stays** as controlled redundancy. It always equals the sum of the payers and
   the sum of the splits (rule R1, checked at commit). Keeping it makes lists and totals a single-table read.
