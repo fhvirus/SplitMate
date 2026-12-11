@@ -306,6 +306,16 @@ class ExchangeIn(BaseModel):
     exchange_date: date
 
 
+class ExchangeOut(ExchangeIn):
+    exchange_id: int
+    group_id: UUID
+    rate: Decimal  # to_amount / from_amount, derived (not stored)
+    created_by: int
+    created_at: datetime
+    version: int
+    is_deleted: bool
+
+
 class TransferIn(BaseModel):
     source_group_id: UUID
     target_group_id: UUID

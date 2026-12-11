@@ -1,7 +1,8 @@
 """SPEC: exchanges, transfers, my records, operator. Owner: package C.
 
 Contract:
-  POST  /api/groups/{id}/exchanges  -> 201 {exchange_id, ...}; original-mode group -> 422
+  POST  /api/groups/{id}/exchanges  -> 201 ExchangeOut {exchange_id, ..., rate}; original-mode group -> 422
+  GET   /api/groups/{id}/exchanges  -> 200 [ExchangeOut];  DELETE /api/exchanges/{id} -> 204 (soft)
   POST  /api/transfers              -> 201 {transfer_id, repayment_id, expense_id}
   GET   /api/me/records?group_id=   -> 200 [{type: 'expense'|'repayment'|'exchange', record_id, group_id, group_name,
                                               record_date, title, currency, amount, my_net, is_deleted}]
@@ -18,7 +19,6 @@ def exchange_body(a, b):
             "to_currency": "TWD", "to_amount": "320", "rate_source": "manual", "exchange_date": "2026-12-02"}
 
 
-@spec
 def test_exchange_in_simplified_group(client, register, make_group, add_member):
     alice, bob = register("alice"), register("bob")
     g = make_group(alice, settlement_mode="simplified")
@@ -27,7 +27,6 @@ def test_exchange_in_simplified_group(client, register, make_group, add_member):
     assert r.status_code == 201
 
 
-@spec
 def test_exchange_in_original_group_is_422(client, register, make_group, add_member):
     alice, bob = register("alice"), register("bob")
     g = make_group(alice)
