@@ -333,9 +333,24 @@ class UserStatusIn(BaseModel):
     status: Literal["active", "suspended"]
 
 
+class CurrencyIn(BaseModel):
+    code: str = Field(pattern=r"^[A-Z]{3}$")
+    name: str = Field(min_length=1, max_length=50)
+    minor_unit: int = Field(default=2, ge=0, le=4)
+
+
+class CurrencyUpdateIn(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=50)
+    is_active: bool | None = None
+
+
+class CategoryIn(BaseModel):
+    name: str = Field(min_length=1, max_length=30)
+
+
 class RateIn(BaseModel):
     base_code: CurrencyCode
     quote_code: CurrencyCode
     rate_date: date
-    rate: Decimal = Field(gt=0)
-    source: str = "manual"
+    rate: Decimal = Field(gt=0, lt=Decimal("1e10"), decimal_places=8)  # NUMERIC(18,8)
+    source: str = Field(default="manual", max_length=30)

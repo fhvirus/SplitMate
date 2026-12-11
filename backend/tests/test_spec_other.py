@@ -11,7 +11,6 @@ Contract:
 """
 
 from .helpers import post_expense
-from .markers import spec
 
 
 def exchange_body(a, b):
@@ -67,7 +66,6 @@ def test_my_records_across_groups(client, register, make_group, add_member):
     assert {r["group_name"] for r in only_a} == {"A"}
 
 
-@spec
 def test_operator_suspends_user(client, register):
     op, alice = register("olivia", role="operator"), register("alice")
     r = client.patch(f"/api/admin/users/{alice.id}/status", json={"status": "suspended"}, headers=op.headers)
@@ -75,7 +73,6 @@ def test_operator_suspends_user(client, register):
     assert client.post("/api/auth/login", json={"email": alice.email, "password": "password123"}).status_code == 403
 
 
-@spec
 def test_operator_adds_currency(client, register):
     op = register("olivia", role="operator")
     r = client.post("/api/admin/currencies", json={"code": "VND", "name": "Vietnamese Dong", "minor_unit": 0},

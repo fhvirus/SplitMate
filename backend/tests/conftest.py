@@ -22,7 +22,6 @@ from psycopg.rows import dict_row
 DB_DIR = Path(__file__).resolve().parents[2] / "db"  # /db in Docker, <repo>/db locally
 INIT_FILES = ["schema.sql", "constraints.sql", "indexes.sql", "seed/reference_data.sql"]
 CONSISTENCY_FILE = DB_DIR / "tests" / "consistency_test.sql"
-REFERENCE_TABLES = {"currencies", "categories"}  # kept between tests; every other table is emptied
 
 # Must happen before anything imports app.config: the app reads these at import.
 # TEST_DATABASE_URL (CI) names the test DB directly; otherwise it sits next to DATABASE_URL's.
@@ -92,11 +91,12 @@ def client(test_database):
 
 @pytest.fixture(autouse=True)
 def clean_tables(test_database):
-    """Every test starts from an empty database (reference data kept)."""
+    """Every test starts from an empty database plus the seeded reference data
+    (reloaded, so a test that adds or deactivates a currency can't affect the next)."""
     with psycopg.connect(TEST_URL, autocommit=True) as conn:
-        tables = [r[0] for r in conn.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
-                  if r[0] not in REFERENCE_TABLES]
+        tables = [r[0] for r in conn.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")]
         conn.execute(f"TRUNCATE {', '.join(tables)} RESTART IDENTITY CASCADE")
+        conn.execute((DB_DIR / "seed/reference_data.sql").read_text())
 
 
 @pytest.fixture
