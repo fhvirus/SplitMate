@@ -336,7 +336,7 @@ class UserStatusIn(BaseModel):
 class CurrencyIn(BaseModel):
     code: str = Field(pattern=r"^[A-Z]{3}$")
     name: str = Field(min_length=1, max_length=50)
-    minor_unit: int = Field(default=2, ge=0, le=4)
+    minor_unit: int = Field(default=2, ge=0, le=2)  # money columns are NUMERIC(14,2)
 
 
 class CurrencyUpdateIn(BaseModel):

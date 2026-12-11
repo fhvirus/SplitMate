@@ -163,3 +163,13 @@ def test_left_member_blocks_deleting_their_exchange(client, trio):
     assert client.delete(f"/api/groups/{t['group']}/members/me", headers=t["c"]["headers"]).status_code == 204
     assert client.delete(f"/api/exchanges/{x['exchange_id']}", headers=t["a"]["headers"]).status_code == 422
 
+
+def test_currency_decimals_fit_the_money_columns(client, register, db):
+    """Money is NUMERIC(14,2): a 3-decimal currency (KWD) would be silently rounded."""
+    op = register("olivia", role="operator")
+    r = client.post("/api/admin/currencies", json={"code": "KWD", "name": "Dinar", "minor_unit": 3}, headers=op.headers)
+    assert r.status_code == 422
+    import psycopg
+    import pytest
+    with pytest.raises(psycopg.errors.CheckViolation):
+        db.execute("INSERT INTO currencies (code, name, minor_unit) VALUES ('KWD', 'Dinar', 3)")
