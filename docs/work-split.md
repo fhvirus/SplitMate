@@ -54,10 +54,10 @@ The docstring at the top of each file is the contract (URLs, status codes, respo
 Your spec tests: `backend/tests/test_spec_groups.py`, `test_spec_other.py`.
 
 - [x] Groups: join, leave, switch to simplified, history (built with package B, on `feature/backend-core`)
-- [ ] Exchanges: create, list, delete
-- [ ] Transfers: one transaction, repayment in source group + expense in target group (uses B's repayment function)
+- [x] Exchanges: create, list, delete
+- [x] Transfers: one transaction, repayment in source group + expense in target group (uses B's repayment function)
 - [x] `GET /me/records`: my records across groups, or in one group
-- [ ] Operator (`/admin/...`): currencies, rates, categories, list/suspend users, overview report
+- [x] Operator (`/admin/...`): currencies, rates, categories, list/suspend users, overview report
 - [ ] Mongo: richer events (search terms, which group/expense was opened) + analysis query A5
 
 **Report:** NoSQL section, operator features, the 5 user/operator features in `docs/sql-features.md`.

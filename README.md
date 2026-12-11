@@ -6,7 +6,7 @@ Users create or join groups and record shared expenses, repayments and currency 
 
 > **Status (2026-12-09):** database, login/register, groups (create, join, leave, mode switch, history), expenses,
 > repayments, balances, debts, settlement suggestions and "my records" work in the API, with tests. Transfers, operator
-> features and exchanges are next; endpoints not built yet return **HTTP 501 `TODO: …`**.
+> features and exchanges work in the API too.
 > The web app has login and groups only so far. What's left: [TODO](#todo) below.
 
 ## Contents
@@ -39,10 +39,10 @@ Users create or join groups and record shared expenses, repayments and currency 
 ### Still to do
 
 **Backend**
-- [ ] Cross-group debt transfer (`routers/transfers.py`). Save its source-group repayment with `insert_repayment()` from `routers/repayments.py`.
-- [ ] Exchanges: create, list, delete (simplified-mode groups only)
-- [ ] Operator features: currencies, rates, categories, suspend users, overview report
-- [ ] Write `audit_logs` rows for exchanges, transfers and operator actions, in the same transaction (`services/audit.py`)
+- [x] Cross-group debt transfer (`routers/transfers.py`)
+- [x] Exchanges: create, list, delete (simplified-mode groups only)
+- [x] Operator features: currencies, rates, categories, suspend users, overview report
+- [x] Write `audit_logs` rows for exchanges, transfers and operator actions, in the same transaction (`services/audit.py`)
 - [ ] Later (decisions D3/D4): FX cross rates via EUR (`services/fx.py`); suggestions and charts in the base currency
 
 **Data and performance**
@@ -110,7 +110,7 @@ Users create or join groups and record shared expenses, repayments and currency 
 **Tests**
 - [x] `pytest` with a throwaway database, run by GitHub Actions on every push
 - [x] ~190 tests: every DB rule, every endpoint above, and races between two connections
-- [x] Spec tests (contracts) for endpoints not built yet: 5 left (exchanges, transfer, operator)
+- [x] Spec tests (contracts): all endpoints built, none left
 
 **Security**
 - [x] Ports published to this laptop only (`127.0.0.1:` in `docker-compose.yml`), so nobody on shared Wi-Fi can reach Postgres or the app.
@@ -250,7 +250,7 @@ GitHub runs the same tests on every push and pull request (`.github/workflows/te
 | Role | Who | Can do |
 |---|---|---|
 | 一般使用者 (User) | Group members | Create/join/leave groups; add/edit/soft-delete expenses, repayments and exchanges; view balances and settlement suggestions; move debts across groups |
-| 業務經營者 (Operator) | SplitMate staff | `TODO` Maintain currencies, exchange rates and categories; suspend users; view operating reports |
+| 業務經營者 (Operator) | SplitMate staff | Maintain currencies, exchange rates and categories; suspend users; view operating reports |
 | 資料分析師 / 系統管理員 | Not system users | Query the DBs directly. Their analysis SQL goes in `docs/` |
 
 ## 4. Repository layout
@@ -290,10 +290,10 @@ SplitMate/
 │       │   ├── groups.py       # list/create/detail/members/join/leave/mode switch/history
 │       │   ├── expenses.py     # done ← copy this pattern (locking, 409, audit)
 │       │   ├── repayments.py   # done
-│       │   ├── exchanges.py    # TODO
-│       │   ├── transfers.py    # TODO
+│       │   ├── exchanges.py
+│       │   ├── transfers.py
 │       │   ├── balances.py     # balances, debts, suggestions, /me/records
-│       │   └── admin.py        # TODO (operator only)
+│       │   └── admin.py        # operator only
 │       └── services/
 │           ├── audit.py        # write_audit() — done
 │           ├── settlement.py   # compute_splits, generate_debts, suggest_repayments

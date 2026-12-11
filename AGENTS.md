@@ -164,10 +164,7 @@ Other settled points:
   - repayments (`insert_repayment()` is reusable);
   - balances, debts, suggestions, `/me/records`;
   - DB rules R1–R11 and the concurrency locks.
-- **Not built** (stubs return 501 `TODO: …`):
-  - transfers (`routers/transfers.py`; R9 is ready in the DB);
-  - exchanges;
-  - operator `/admin/*`.
+- **Also built and tested:** transfers (`insert_expense()` + `insert_repayment()`), exchanges, operator `/admin/*`.
 - **Not started:**
   - MongoDB event design and analysis queries;
   - data generator (≥1M expenses);
