@@ -23,7 +23,7 @@ repo** during development; ask the team for the folder. Copy what the report nee
 
 | # | Requirement | Ref | Status | Where / notes | Who |
 |---|---|---|---|---|---|
-| S1 | Covers **general users** (一般使用者) and **operators** (業務經營者). Analysts and sysadmins do **not** use the system: no features for them | §3.1 p.2–3 | 🟡 | Users ✅. Operators: role + route guard exist; endpoints in `routers/admin.py` return 501 | |
+| S1 | Covers **general users** (一般使用者) and **operators** (業務經營者). Analysts and sysadmins do **not** use the system: no features for them | §3.1 p.2–3 | 🟡 | Users ✅. Operators: API built and tested (`routers/admin.py`); frontend pages not yet | |
 | S2 | Operators maintain the data users access (「維護…供一般使用者存取的資料」) | §3.1 p.2 | ❌ | Planned: currencies, categories, rates, suspend users (`routers/admin.py`) | |
 | S3 | Frontend–backend separation through an API | §3.2 p.3 | ✅ | REST API (`/api`), React via Vite proxy | |
 | S4 | One frontend for all roles; what you can do depends on the role after login | §4.2.2 p.6 | 🟡 | `App.jsx` shows Operator link by role; operator page TODO | |

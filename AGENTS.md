@@ -36,7 +36,7 @@ Backend modules:
   - `settlement.py`: splitting, debt generation, suggestions;
   - `audit.py`: `write_audit`;
   - `fx.py`: `latest_rate`.
-- `deps.py` has `require_member`, `currency_minor_unit` and `todo`.
+- `deps.py` has `require_member` and `currency_minor_unit`.
 - `schemas.py` has the request/response models.
 
 ## 3. Commands

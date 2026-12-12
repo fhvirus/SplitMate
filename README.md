@@ -280,7 +280,7 @@ SplitMate/
 │       ├── config.py           # settings from .env
 │       ├── db.py               # Postgres pool (1 transaction per request) + Mongo client
 │       ├── auth.py             # bcrypt, JWT, CurrentUser / Operator dependencies
-│       ├── deps.py             # require_member(), todo()
+│       ├── deps.py             # require_member(), currency_minor_unit()
 │       ├── schemas.py          # request/response models (shown in /docs)
 │       ├── logging_mw.py       # writes activity_logs to Mongo
 │       ├── seed.py             # demo users + group (SEED_DEMO)
