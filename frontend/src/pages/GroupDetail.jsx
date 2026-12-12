@@ -162,65 +162,8 @@ export default function GroupDetail() {
       )}
       {actionError && <p className="error">{actionError}</p>}
 
-      <BalanceTable
-        group={group}
-        members={members}
-        balances={balances}
-        openDebts={openDebts}
-        scaleOf={scaleOf}
-      />
-
-      <section className="card">
-        <h2>Members</h2>
-        <ul>
-          {members.map((m) => (
-            <li key={m.user_id}>
-              {m.user_name}
-              {m.user_id === user.user_id && <span className="muted"> (you)</span>}
-              {m.left_at && <span className="muted"> (left)</span>}
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="card">
-        <div className="section-head">
-          <h2>Debt records</h2>
-          <label className="inline-check muted">
-            <input type="checkbox" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} />
-            Show deleted
-          </label>
-        </div>
-        <p className="muted">
-          Creditors paid the bill. Debtors owe their share. Either side can have multiple people.
-        </p>
-        <RecordTable
-          rows={visibleExpenses}
-          empty="No debt records yet."
-          columns={["Date", "Description", "Amount", "Currency", "Creditors", "Debtors", ""]}
-          render={(e) => (
-            <tr key={e.expense_id} className={e.is_deleted ? "deleted" : undefined}>
-              <td className="nowrap">{e.expense_date}</td>
-              <td>
-                <div>
-                  {e.title}
-                  {e.category && <span className="tag">{e.category}</span>}
-                  {e.is_deleted && <span className="muted"> (deleted)</span>}
-                </div>
-                {e.notes && <div className="muted small">{e.notes}</div>}
-              </td>
-              <td className="num">{money(e.amount)}</td>
-              <td className="num">{e.currency}</td>
-              <td><People members={members} rows={e.payers} amountKey="paid_amount" /></td>
-              <td><People members={members} rows={e.splits} amountKey="owed_amount" /></td>
-              <td className="nowrap">
-                {!e.is_deleted && !e.transfer_id && (
-                  <button type="button" className="link" onClick={() => deleteExpense(e.expense_id)}>Delete</button>
-                )}
-              </td>
-            </tr>
-          )}
-        />
+      {/* Add buttons at the top: no scrolling past long tables to add a record. */}
+      <div className="toolbar">
         <ExpenseForm
           group={group}
           members={current}
@@ -229,66 +172,6 @@ export default function GroupDetail() {
           currencies={currencies}
           categories={categories}
           onSaved={reload}
-        />
-      </section>
-
-      <section className="card">
-        <h2>Payoff records</h2>
-        <p className="muted">Money paid back. The debtor pays; the creditor receives it.</p>
-        {suggestions.length > 0 && (
-          <div className="suggestions">
-            <span className="muted small">Suggested payoffs:</span>
-            <ul className="people">
-              {suggestions.map((s, idx) => (
-                <li key={`${s.payer_id}-${s.payee_id}-${s.currency}-${idx}`} className="suggestion-row">
-                  <span>
-                    {nameOf(members, s.payer_id)} → {nameOf(members, s.payee_id)}{" "}
-                    <strong className="num">{money(s.amount)} {s.currency}</strong>
-                  </span>
-                  <button
-                    type="button"
-                    className="link"
-                    onClick={() => setPrefillPayoff({
-                      payerId: s.payer_id,
-                      payeeId: s.payee_id,
-                      currency: s.currency,
-                      amount: String(s.amount),
-                      seq: Date.now(),
-                    })}
-                  >
-                    Fill payoff
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        <RecordTable
-          rows={visibleRepayments}
-          empty="No payoff records yet."
-          columns={["Date", "Amount", "Currency", "Creditor", "Debtor", "Note", ""]}
-          render={(r) => (
-            <tr key={r.repayment_id} className={r.is_deleted ? "deleted" : undefined}>
-              <td className="nowrap">{r.repayment_date}</td>
-              <td className="num">{money(r.amount)}</td>
-              <td className="num">{r.currency}</td>
-              <td>{nameOf(members, r.payee_id)}</td>
-              <td>{nameOf(members, r.payer_id)}{r.is_deleted && " (deleted)"}</td>
-              <td>
-                {r.notes && <div>{r.notes}</div>}
-                {r.allocations?.length > 0 && (
-                  <div className="muted small">
-                    {r.allocations.map((a) => `${a.expense_title} (${money(a.applied_amount)} ${a.debt_currency})`).join(", ")}
-                  </div>
-                )}
-              </td>
-              <td className="nowrap">
-                {!r.is_deleted && !r.transfer_id && (
-                  <button type="button" className="link" onClick={() => deleteRepayment(r.repayment_id)}>Delete</button>
-                )}
-              </td>
-            </tr>
-          )}
         />
         <PayoffForm
           group={group}
@@ -299,7 +182,132 @@ export default function GroupDetail() {
           prefill={prefillPayoff}
           onSaved={() => { setPrefillPayoff(null); reload(); }}
         />
-      </section>
+      </div>
+
+      <div className="group-layout">
+        <div className="group-col">
+          <section className="card">
+            <h2>Payoff records</h2>
+            <p className="muted">Money paid back. The debtor pays; the creditor receives it.</p>
+            {suggestions.length > 0 && (
+              <div className="suggestions">
+                <span className="muted small">Suggested payoffs:</span>
+                <ul className="people">
+                  {suggestions.map((s, idx) => (
+                    <li key={`${s.payer_id}-${s.payee_id}-${s.currency}-${idx}`} className="suggestion-row">
+                      <span>
+                        {nameOf(members, s.payer_id)} → {nameOf(members, s.payee_id)}{" "}
+                        <strong className="num">{money(s.amount)} {s.currency}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() => setPrefillPayoff({
+                          payerId: s.payer_id,
+                          payeeId: s.payee_id,
+                          currency: s.currency,
+                          amount: String(s.amount),
+                          seq: Date.now(),
+                        })}
+                      >
+                        Fill payoff
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <RecordTable
+              rows={visibleRepayments}
+              empty="No payoff records yet."
+              columns={["Date", "Amount", "Currency", "Creditor", "Debtor", "Note", ""]}
+              render={(r) => (
+                <tr key={r.repayment_id} className={r.is_deleted ? "deleted" : undefined}>
+                  <td className="nowrap">{r.repayment_date}</td>
+                  <td className="num">{money(r.amount)}</td>
+                  <td className="num">{r.currency}</td>
+                  <td>{nameOf(members, r.payee_id)}</td>
+                  <td>{nameOf(members, r.payer_id)}{r.is_deleted && " (deleted)"}</td>
+                  <td>
+                    {r.notes && <div>{r.notes}</div>}
+                    {r.allocations?.length > 0 && (
+                      <div className="muted small">
+                        {r.allocations.map((a) => `${a.expense_title} (${money(a.applied_amount)} ${a.debt_currency})`).join(", ")}
+                      </div>
+                    )}
+                  </td>
+                  <td className="nowrap">
+                    {!r.is_deleted && !r.transfer_id && (
+                      <button type="button" className="link" onClick={() => deleteRepayment(r.repayment_id)}>Delete</button>
+                    )}
+                  </td>
+                </tr>
+              )}
+            />
+          </section>
+          <section className="card">
+            <div className="section-head">
+              <h2>Debt records</h2>
+              <label className="inline-check muted">
+                <input type="checkbox" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} />
+                Show deleted
+              </label>
+            </div>
+            <p className="muted">
+              Creditors paid the bill. Debtors owe their share. Either side can have multiple people.
+            </p>
+            <RecordTable
+              rows={visibleExpenses}
+              empty="No debt records yet."
+              columns={["Date", "Description", "Amount", "Currency", "Creditors", "Debtors", ""]}
+              render={(e) => (
+                <tr key={e.expense_id} className={e.is_deleted ? "deleted" : undefined}>
+                  <td className="nowrap">{e.expense_date}</td>
+                  <td>
+                    <div>
+                      {e.title}
+                      {e.category && <span className="tag">{e.category}</span>}
+                      {e.is_deleted && <span className="muted"> (deleted)</span>}
+                    </div>
+                    {e.notes && <div className="muted small">{e.notes}</div>}
+                  </td>
+                  <td className="num">{money(e.amount)}</td>
+                  <td className="num">{e.currency}</td>
+                  <td><People members={members} rows={e.payers} amountKey="paid_amount" /></td>
+                  <td><People members={members} rows={e.splits} amountKey="owed_amount" /></td>
+                  <td className="nowrap">
+                    {!e.is_deleted && !e.transfer_id && (
+                      <button type="button" className="link" onClick={() => deleteExpense(e.expense_id)}>Delete</button>
+                    )}
+                  </td>
+                </tr>
+              )}
+            />
+          </section>
+        </div>
+        <div className="group-col">
+          <section className="card">
+            <h2>Members</h2>
+            <ul>
+              {members.map((m) => (
+                <li key={m.user_id}>
+                  {m.user_name}
+                  {m.user_id === user.user_id && <span className="muted"> (you)</span>}
+                  {m.left_at && <span className="muted"> (left)</span>}
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <BalanceTable
+            group={group}
+            members={members}
+            balances={balances}
+            openDebts={openDebts}
+            scaleOf={scaleOf}
+          />
+        </div>
+      </div>
     </>
   );
 }
