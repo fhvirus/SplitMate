@@ -1,15 +1,9 @@
 """Shared helpers for routers."""
 
-from typing import NoReturn
 from uuid import UUID
 
 from fastapi import HTTPException, status
 from psycopg import Connection
-
-
-def todo(what: str) -> NoReturn:
-    """Placeholder for endpoints that are not implemented yet (HTTP 501)."""
-    raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, f"TODO: {what}")
 
 
 def currency_minor_unit(conn: Connection, code: str, old_code: str | None = None) -> int:

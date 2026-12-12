@@ -1,7 +1,8 @@
 """SPEC: exchanges, transfers, my records, operator. Owner: package C.
 
 Contract:
-  POST  /api/groups/{id}/exchanges  -> 201 {exchange_id, ...}; original-mode group -> 422
+  POST  /api/groups/{id}/exchanges  -> 201 ExchangeOut {exchange_id, ..., rate}; original-mode group -> 422
+  GET   /api/groups/{id}/exchanges  -> 200 [ExchangeOut];  DELETE /api/exchanges/{id} -> 204 (soft)
   POST  /api/transfers              -> 201 {transfer_id, repayment_id, expense_id}
   GET   /api/me/records?group_id=   -> 200 [{type: 'expense'|'repayment'|'exchange', record_id, group_id, group_name,
                                               record_date, title, currency, amount, my_net, is_deleted}]
@@ -10,7 +11,6 @@ Contract:
 """
 
 from .helpers import post_expense
-from .markers import spec
 
 
 def exchange_body(a, b):
@@ -18,7 +18,6 @@ def exchange_body(a, b):
             "to_currency": "TWD", "to_amount": "320", "rate_source": "manual", "exchange_date": "2026-12-02"}
 
 
-@spec
 def test_exchange_in_simplified_group(client, register, make_group, add_member):
     alice, bob = register("alice"), register("bob")
     g = make_group(alice, settlement_mode="simplified")
@@ -27,7 +26,6 @@ def test_exchange_in_simplified_group(client, register, make_group, add_member):
     assert r.status_code == 201
 
 
-@spec
 def test_exchange_in_original_group_is_422(client, register, make_group, add_member):
     alice, bob = register("alice"), register("bob")
     g = make_group(alice)
@@ -36,7 +34,6 @@ def test_exchange_in_original_group_is_422(client, register, make_group, add_mem
     assert r.status_code == 422
 
 
-@spec
 def test_transfer_moves_debt_between_groups(client, register, make_group, add_member):
     alice, bob = register("alice"), register("bob")
     trip, flat = make_group(alice, group_name="Trip"), make_group(alice, group_name="Flat", settlement_mode="simplified")
@@ -69,7 +66,6 @@ def test_my_records_across_groups(client, register, make_group, add_member):
     assert {r["group_name"] for r in only_a} == {"A"}
 
 
-@spec
 def test_operator_suspends_user(client, register):
     op, alice = register("olivia", role="operator"), register("alice")
     r = client.patch(f"/api/admin/users/{alice.id}/status", json={"status": "suspended"}, headers=op.headers)
@@ -77,7 +73,6 @@ def test_operator_suspends_user(client, register):
     assert client.post("/api/auth/login", json={"email": alice.email, "password": "password123"}).status_code == 403
 
 
-@spec
 def test_operator_adds_currency(client, register):
     op = register("olivia", role="operator")
     r = client.post("/api/admin/currencies", json={"code": "VND", "name": "Vietnamese Dong", "minor_unit": 0},

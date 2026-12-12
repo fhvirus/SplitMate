@@ -36,7 +36,7 @@ Backend modules:
   - `settlement.py`: splitting, debt generation, suggestions;
   - `audit.py`: `write_audit`;
   - `fx.py`: `latest_rate`.
-- `deps.py` has `require_member`, `currency_minor_unit` and `todo`.
+- `deps.py` has `require_member` and `currency_minor_unit`.
 - `schemas.py` has the request/response models.
 
 ## 3. Commands
@@ -164,15 +164,7 @@ Other settled points:
   - repayments (`insert_repayment()` is reusable);
   - balances, debts, suggestions, `/me/records`;
   - DB rules R1–R11 and the concurrency locks.
-- **Built (data and performance):**
-  - ECB rates loader, data generator (1M expenses), synthetic Mongo logs:
-    [docs/data-generation.md](docs/data-generation.md);
-  - analysis queries A1–A4 and the A2 index/rewrite benchmark: [docs/performance.md](docs/performance.md);
-  - backups: made and restore-tested, committed once at final submission ([db/backup/README.md](db/backup/README.md)).
-- **Not built** (stubs return 501 `TODO: …`):
-  - transfers (`routers/transfers.py`; R9 is ready in the DB);
-  - exchanges;
-  - operator `/admin/*`.
+- **Also built and tested:** transfers (`insert_expense()` + `insert_repayment()`), exchanges, operator `/admin/*`.
 - **Not started:**
   - MongoDB: richer events and the analysis query (A5);
   - most frontend pages.
