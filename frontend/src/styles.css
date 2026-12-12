@@ -95,3 +95,15 @@ tr.deleted { color: var(--muted); }
   border: 1px solid var(--border); border-radius: 6px;
 }
 .suggestion-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 4px; }
+
+/* Group page: add buttons on top, then two columns
+   (payoff + debt records | members + balances); one column on narrow screens. */
+main:has(.group-layout) { max-width: 1280px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.toolbar > p { margin: 0; }
+.toolbar > form {
+  order: 1; flex-basis: 100%;  /* an open form goes below the buttons, full width */
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 16px;
+}
+.group-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; align-items: start; }
+@media (max-width: 900px) { .group-layout { grid-template-columns: minmax(0, 1fr); } }
