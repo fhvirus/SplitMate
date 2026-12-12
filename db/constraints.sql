@@ -34,7 +34,9 @@ BEGIN
     PERFORM 1 FROM group_members
     WHERE group_id = p_group AND user_id = p_user AND left_at IS NULL FOR SHARE;
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'user % is not a current member of group %', p_user, p_group
+        -- Shown to the user as-is (422), so name the person and say what's blocked.
+        RAISE EXCEPTION '% is not a current member of this group: records with them can''t be added, deleted or change amounts',
+              COALESCE((SELECT user_name FROM users WHERE user_id = p_user), 'user ' || p_user)
               USING ERRCODE = 'check_violation';
     END IF;
 END $$;
@@ -336,13 +338,17 @@ LANGUAGE plpgsql AS $$
 DECLARE
     u BIGINT;
 BEGIN
-    -- R3: (un)deleting moves the balances of everyone on the expense, so they
-    -- must all still be in the group (someone who left could never settle it).
+    -- R3: (un)deleting moves the balance of everyone whose paid <> owed on the
+    -- expense, so they must still be in the group (someone who left could never
+    -- settle it). Who paid exactly their share isn't affected and isn't checked.
     -- assert_member locks their membership rows, so a concurrent leave waits (R11).
     IF NEW.is_deleted IS DISTINCT FROM OLD.is_deleted THEN
-        FOR u IN SELECT user_id FROM expense_payers WHERE expense_id = NEW.expense_id
-                 UNION SELECT user_id FROM expense_splits WHERE expense_id = NEW.expense_id
-                 ORDER BY 1 LOOP
+        FOR u IN SELECT user_id FROM (
+                     SELECT user_id, paid_amount AS delta FROM expense_payers WHERE expense_id = NEW.expense_id
+                     UNION ALL
+                     SELECT user_id, -owed_amount FROM expense_splits WHERE expense_id = NEW.expense_id) x
+                 GROUP BY user_id HAVING SUM(delta) <> 0
+                 ORDER BY user_id LOOP
             PERFORM assert_member(NEW.group_id, u);
         END LOOP;
     END IF;

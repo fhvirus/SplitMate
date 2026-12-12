@@ -75,7 +75,8 @@ currency from the latest stored rate, proposal 1.2.3), debt list, and suggestion
   because the payers and splits are inserted again and R3 checks every insert.
   For a repayment or exchange, only the date and notes can still be edited after one of its people has left.
   Changing its amounts or people, or deleting it, is rejected (2026-12-10 audit), and so is deleting an expense
-  that includes someone who left: it would give them a balance they can no longer settle (see D6).
+  where someone who left paid more or less than their share: it would give them a balance they can no longer
+  settle (see D6). Someone who paid exactly their share doesn't block it.
 - **An expense with repayments can't be deleted** (rule R8). Delete the repayments first.
 - **`expenses.amount` stays** as controlled redundancy. It always equals the sum of the payers and
   the sum of the splits (rule R1, checked at commit). Keeping it makes lists and totals a single-table read.
