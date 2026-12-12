@@ -70,8 +70,8 @@ Users create or join groups and record shared expenses, repayments and currency 
   Fix: put `JWT_SECRET=<output of openssl rand -hex 32>` in `.env`. Changing it logs everyone out.
 
 **Team decisions**
-- [ ] Keep `expenses.amount` (controlled redundancy), or drop it
-- [ ] Does an exchange always need 2 people? (The proposal says 「至多兩位」.)
+- [x] Keep `expenses.amount` (controlled redundancy): kept (D5)
+- [x] Does an exchange always need 2 people? Yes (D5)
 
 **Minor (if time allows)**
 - [ ] Ratio weights: reject more than 4 decimals (`schemas.Weight`, `decimal_places=4`). Today `1.23456` is stored as `1.2346`,
