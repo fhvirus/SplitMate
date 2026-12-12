@@ -46,17 +46,21 @@ Users create or join groups and record shared expenses, repayments and currency 
 - [ ] Later (decisions D3/D4): FX cross rates via EUR (`services/fx.py`); suggestions and charts in the base currency
 
 **Data and performance**
-- [ ] Real ECB daily exchange rates (`db/seed/load_rates.py`)
-- [ ] Data generator (`db/seed/`): realistic users, groups and expenses, at least 1M rows in `expenses`.
-  Commit every ~10k expenses: the R1/R2 checks wait in memory until COMMIT (~9 per 4-person expense).
-  Expect ~1.8 ms per expense through the triggers, so ~30 min for 1M. If Postgres exits with code 137, set `PG_MEM_LIMIT=2g`.
-- [ ] Indexes for specific queries, with `EXPLAIN ANALYZE` before and after, and 2+ versions of the slowest query → `docs/performance.md`
-- [ ] Backups: `pg_dump` + `mongodump` into `db/backup/`
+- [ ] Generated exchanges (`db/seed/generate.py`): use the real ECB rate for the date instead of a random EUR→USD
+  rate of 1.00–1.20
+- [ ] Backups: after the last schema change, rebuild them on the final schema and commit them
+  ([db/backup/README.md](db/backup/README.md#making-the-final-backup)). The first backup (~230 MB) is already in
+  `main`'s history (commit `801b356`, merged with PR #4), so committing the rebuilt one roughly doubles what a clone
+  downloads, to ~440 MB (measured; git can't compress one dump against the other). Decide as a team: commit the
+  rebuild anyway, or submit the merged one and note in the report that its schema is older (it has the old
+  `idx_allocations_debt` and allows 4-decimal currencies)
 
 **NoSQL (MongoDB)**
 - [ ] Design of the `activity_logs` documents (page views, searches, actions)
 - [ ] Richer events: search terms, which group or expense was opened
 - [ ] At least one analysis query on the logs
+- [ ] Synthetic logs (`db/seed/generate_mongo.py`): weight the hour of day. All hours are equally likely now, so the
+  "at what hours" analysis (A5) shows a flat line
 
 **Frontend**
 - [ ] Group page: records, balances, debts, suggestions, history
@@ -69,13 +73,7 @@ Users create or join groups and record shared expenses, repayments and currency 
 - [ ] Set a real `JWT_SECRET` on the demo laptop. The default `dev-only-secret-change-me` is public, so anyone who can reach the app can sign a login token for any user, operators too.
   Fix: put `JWT_SECRET=<output of openssl rand -hex 32>` in `.env`. Changing it logs everyone out.
 
-**Team decisions**
-- [x] Keep `expenses.amount` (controlled redundancy): kept (D5)
-- [x] Does an exchange always need 2 people? Yes (D5)
-
 **Minor (if time allows)**
-- [ ] Ratio weights: reject more than 4 decimals (`schemas.Weight`, `decimal_places=4`). Today `1.23456` is stored as `1.2346`,
-  so re-sending the original form looks like a money edit (a wrong 409 on an expense with repayments).
 - [ ] Soft-deleting an expense doesn't lock its members' rows, so a leave at that exact moment can miss the change in balance
   (`shortcut:` note in `db/constraints.sql`, R11).
 
@@ -86,7 +84,8 @@ Users create or join groups and record shared expenses, repayments and currency 
 - [x] D1: an expense with repayments: only title, date, category and notes can change
 - [x] D2: balances come from unpaid debts (original mode, and pre-switch records), plus simplified-mode records
 - [x] D3: settlement suggestions per currency, for now
-- [x] D5: an expense with repayments can't be deleted (R8); members who left can't be on new records (R3)
+- [x] D5: an expense with repayments can't be deleted (R8); members who left can't be on new records (R3);
+  keep `expenses.amount` (controlled redundancy, R1); an exchange is always between exactly 2 members
 - [x] D6: leaving needs a zero balance in every currency, and in original mode no unpaid debts (R11)
 
 **Database**
@@ -94,7 +93,15 @@ Users create or join groups and record shared expenses, repayments and currency 
 - [x] Consistency rules R1–R11, enforced by triggers, each with tests (`db/constraints.sql`, `db/tests/`, [docs/rules.md](docs/rules.md))
 - [x] Locks so that two people saving at the same time can't break a rule ([docs/concurrency.md](docs/concurrency.md))
 - [x] Reference data: 12 currencies, 12 categories (`db/seed/reference_data.sql`)
-- [x] Baseline indexes on foreign keys (`db/indexes.sql`)
+- [x] Baseline indexes on foreign keys, plus covering indexes for debt sums (`db/indexes.sql`, [docs/performance.md](docs/performance.md))
+- [x] Money checks match the column sizes: ratio weights at most 4 decimals, currencies at most 2
+
+**Data and performance**
+- [x] Real ECB daily exchange rates (`db/seed/load_rates.py`)
+- [x] Data generator: 1M `expenses`, ~12M rows in all, plus 100k MongoDB logs; how to rerun: [docs/data-generation.md](docs/data-generation.md#reproduce)
+- [x] Analysis queries A1–A4 ([docs/sql-features.md](docs/sql-features.md))
+- [x] A2 optimization: 2 SQL versions × with/without indexes, reproducible with `db/analysis/run_benchmark.sh` ([docs/performance.md](docs/performance.md))
+- [x] Backups made and restore-tested ([db/backup/README.md](db/backup/README.md))
 
 **Backend**
 - [x] Whole stack in Docker Compose, with hot reload and memory caps
@@ -105,7 +112,8 @@ Users create or join groups and record shared expenses, repayments and currency 
 - [x] Balances per currency plus a total per member in the base currency; debt list with a status filter; settlement suggestions
 - [x] My records across groups (`GET /me/records`)
 - [x] `audit_logs` rows for groups, expenses and repayments, in the same transaction
-- [x] Activity log: one MongoDB document per API request (`backend/app/logging_mw.py`)
+- [x] Activity log: one MongoDB document per API request (`backend/app/logging_mw.py`); a stalled Mongo can't hang requests (500 ms timeout)
+- [x] The API reconnects after a Postgres restart (pooled connections are checked before use)
 
 **Tests**
 - [x] `pytest` with a throwaway database, run by GitHub Actions on every push
@@ -261,11 +269,12 @@ SplitMate/
 ├── .env.example                # optional overrides (copy to .env)
 ├── db/
 │   ├── schema.sql              # CREATE TABLE ... (single source of truth)
-│   ├── constraints.sql         # consistency triggers R1–R10 + views
+│   ├── constraints.sql         # consistency triggers R1–R11 + views
 │   ├── indexes.sql             # CREATE INDEX ... (benchmark in docs/performance.md)
-│   ├── seed/                   # reference data (done), rates + generator (TODO)
+│   ├── seed/                   # reference data, ECB rates loader, 1M-row data generator
+│   ├── analysis/               # analysis queries A1–A4, run_benchmark.sh, benchmark/ (EXPLAIN plans)
 │   ├── tests/                  # consistency_test.sql (DB rules; run through pytest)
-│   └── backup/                 # pg_dump + mongodump for submission (TODO)
+│   └── backup/                 # pg_dump + mongodump of the 1M-row data (committed for the final submission)
 ├── .github/workflows/test.yml # runs tests on every push / pull request
 ├── backend/
 │   ├── Dockerfile              # dev image: deps only, source is mounted
@@ -405,14 +414,23 @@ the Vite proxy (`/api`, `/docs`). On the first `docker compose up`, Postgres run
 - **Health check says `"mongo":"down"`:** the app still works; activity logging is skipped until Mongo is back.
 - **Make someone an operator:** `docker compose exec postgres psql -U splitmate -d splitmate -c "UPDATE users SET role='operator' WHERE email='you@example.com'"`, then log in again.
 - **Running the backend outside Docker** (optional): `cd backend && python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt`, set `DATABASE_URL=postgresql://splitmate:splitmate@localhost:5432/splitmate` and `MONGO_URL` (publish Mongo's port first), then `uvicorn app.main:app --reload`. `npm run dev` in `frontend/` proxies to `localhost:8000`.
-- `TODO`: `db/seed/generate.py` for the large demo data set.
+- **Large data set (1M expenses):** restore the backup (below), or generate it: [docs/data-generation.md](docs/data-generation.md#reproduce).
 
 ### Restoring from backup
 
+The backup is the 1M-expense benchmark data set. It restores into its own databases, `splitmate_bench` in both
+Postgres and MongoDB, so your dev data is untouched (~1 min). **The files are committed only for the final
+submission;** until then, get them as described in [db/backup/README.md](db/backup/README.md#not-committed-yet).
+
 ```bash
-pg_restore -d "$DATABASE_URL" db/backup/splitmate.dump
-mongorestore --uri "$MONGO_URL" db/backup/mongo/
+docker compose exec postgres createdb -U splitmate splitmate_bench
+cat db/backup/splitmate.dump.part-* | docker compose exec -T postgres pg_restore -U splitmate -d splitmate_bench --no-owner
+docker compose exec -T mongo mongorestore --archive --gzip < db/backup/mongo.archive.gz
 ```
+
+Then look at the data with `docker compose exec postgres psql -U splitmate -d splitmate_bench`; the app keeps using
+the small `splitmate` database. To restore again, first run `docker compose exec postgres dropdb -U splitmate splitmate_bench`.
+How the backup is made, and rebuilt after a schema change: [db/backup/README.md](db/backup/README.md#making-the-final-backup).
 
 ## 8. Demo walkthrough
 

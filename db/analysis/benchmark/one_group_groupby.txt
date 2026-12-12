@@ -1,0 +1,46 @@
+                                                                       QUERY PLAN                                                                        
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+ Hash Right Join  (cost=108174.69..134504.37 rows=106 width=122) (actual time=1460.403..2436.137 rows=370 loops=1)
+   Hash Cond: (a.debt_id = d.debt_id)
+   Buffers: shared hit=6825 read=11562, temp read=9619 written=13292
+   ->  HashAggregate  (cost=107537.22..123814.39 rows=731045 width=40) (actual time=1401.509..2319.683 rows=731045 loops=1)
+         Group Key: a.debt_id
+         Planned Partitions: 32  Batches: 161  Memory Usage: 8249kB  Disk Usage: 30504kB
+         Buffers: shared hit=6449 read=11562, temp read=9619 written=13292
+         ->  Hash Join  (cost=34322.19..60704.65 rows=731045 width=14) (actual time=412.034..1110.657 rows=731045 loops=1)
+               Hash Cond: (a.repayment_id = r.repayment_id)
+               Buffers: shared hit=6449 read=11562, temp read=5896 written=5896
+               ->  Seq Scan on repayment_allocations a  (cost=0.00..12686.45 rows=731045 width=22) (actual time=0.026..117.655 rows=731045 loops=1)
+                     Buffers: shared hit=3018 read=2358
+               ->  Hash  (cost=20847.53..20847.53 rows=821253 width=8) (actual time=410.748..410.749 rows=821253 loops=1)
+                     Buckets: 262144  Batches: 8  Memory Usage: 6062kB
+                     Buffers: shared hit=3431 read=9204, temp written=2451
+                     ->  Seq Scan on repayments r  (cost=0.00..20847.53 rows=821253 width=8) (actual time=0.047..210.171 rows=821253 loops=1)
+                           Filter: (NOT is_deleted)
+                           Buffers: shared hit=3431 read=9204
+   ->  Hash  (cost=636.15..636.15 rows=106 width=58) (actual time=26.180..26.182 rows=370 loops=1)
+         Buckets: 1024  Batches: 1  Memory Usage: 41kB
+         Buffers: shared hit=376
+         ->  Nested Loop  (cost=5.25..636.15 rows=106 width=58) (actual time=25.317..26.030 rows=370 loops=1)
+               Buffers: shared hit=376
+               ->  Bitmap Heap Scan on expenses e  (cost=4.82..200.73 rows=51 width=28) (actual time=25.247..25.376 rows=74 loops=1)
+                     Recheck Cond: (group_id = 'cc138836-1410-48a8-bf44-82660b2544a6'::uuid)
+                     Filter: (NOT is_deleted)
+                     Heap Blocks: exact=74
+                     Buffers: shared hit=77
+                     ->  Bitmap Index Scan on idx_expenses_group_date  (cost=0.00..4.81 rows=51 width=0) (actual time=0.050..0.050 rows=74 loops=1)
+                           Index Cond: (group_id = 'cc138836-1410-48a8-bf44-82660b2544a6'::uuid)
+                           Buffers: shared hit=3
+               ->  Index Scan using idx_debt_items_expense on debt_items d  (cost=0.43..8.50 rows=4 width=38) (actual time=0.006..0.007 rows=5 loops=74)
+                     Index Cond: (expense_id = e.expense_id)
+                     Buffers: shared hit=299
+ Planning:
+   Buffers: shared hit=404
+ Planning Time: 3.474 ms
+ JIT:
+   Functions: 34
+   Options: Inlining false, Optimization false, Expressions true, Deforming true
+   Timing: Generation 3.026 ms, Inlining 0.000 ms, Optimization 1.364 ms, Emission 29.442 ms, Total 33.832 ms
+ Execution Time: 2469.557 ms
+(42 rows)
+

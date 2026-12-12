@@ -475,7 +475,7 @@ SELECT d.debt_id,
             ELSE 'settled' END                       AS status
 FROM debt_items d
 JOIN expenses e ON e.expense_id = d.expense_id AND NOT e.is_deleted
--- LATERAL: sums only this debt's allocations (index idx_allocations_debt).
+-- LATERAL: sums only this debt's allocations (index idx_allocations_debt_cover).
 -- A GROUP BY subquery would sum every allocation in the database first.
 LEFT JOIN LATERAL (
     SELECT SUM(a.applied_amount) AS settled

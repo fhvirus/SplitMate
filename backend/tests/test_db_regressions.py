@@ -1,5 +1,5 @@
 """DB rules seen from outside: COMMIT failures -> 422, and regressions around
-cross-currency repayments and the mode switch (direct SQL on the test DB)."""
+cross-currency repayments, the mode switch and a database restart (direct SQL on the test DB)."""
 
 import psycopg
 import pytest
@@ -184,3 +184,11 @@ def test_currency_decimals_fit_the_money_columns(client, register, db):
     assert r.status_code == 422
     with pytest.raises(psycopg.errors.CheckViolation):
         db.execute("INSERT INTO currencies (code, name, minor_unit) VALUES ('KWD', 'Dinar', 3)")
+def test_first_request_after_database_restart_works(client, register, db):
+    """A Postgres restart closes the app's pooled connections. The pool must
+    notice and reconnect, not hand a dead connection to the next request (500)."""
+    alice = register("alice")
+    assert client.get("/api/auth/me", headers=alice.headers).status_code == 200
+    db.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+               "WHERE datname = current_database() AND pid <> pg_backend_pid()")
+    assert client.get("/api/auth/me", headers=alice.headers).status_code == 200

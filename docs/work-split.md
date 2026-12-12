@@ -20,16 +20,16 @@ Everyone also writes their own report sections and a reflection paragraph.
 
 The report needs real data where possible, ≥10k rows in at least one table, and index benchmarks on a large data set.
 
-- [ ] `db/seed/load_rates.py`: real ECB daily history (`eurofxref-hist.csv`, EUR base) → `exchange_rates`
-- [ ] `db/seed/generate.py`: realistic data, **≥1M `expenses`**
+- [x] `db/seed/load_rates.py`: real ECB daily history (`eurofxref-hist.csv`, EUR base) → `exchange_rates`
+- [x] `db/seed/generate.py`: realistic data, **≥1M `expenses`**
   - ~10k users, ~20k groups (trips, flatmates, friends), members, expenses with payers/splits/debts, repayments with allocations, exchanges, audit logs
   - Reuse `compute_splits` / `generate_debts` from `backend/app/services/settlement.py` so the data obeys the DB rules
   - Bulk load with `COPY`; for speed, disable user triggers during the load, then run the consistency checks once at the end
-- [ ] Mongo `activity_logs`: ~100k realistic documents (agree on the shape with C)
-- [ ] 4 PostgreSQL analysis queries (A1–A4) with real decision value → `docs/sql-features.md`
+- [x] Mongo `activity_logs`: ~100k realistic documents (agree on the shape with C)
+- [x] 4 PostgreSQL analysis queries (A1–A4) with real decision value → `docs/sql-features.md`
   - ideas: busiest categories per currency, groups with long-unpaid debts, average time to repay, cross-currency usage by month
-- [ ] Index experiments: `EXPLAIN (ANALYZE, BUFFERS)` before/after, ≥2 versions of the slowest query → `docs/performance.md`
-- [ ] 12/13: `pg_dump` + `mongodump` into `db/backup/`
+- [x] Index experiments: `EXPLAIN (ANALYZE, BUFFERS)` before/after, ≥2 versions of the slowest query → `docs/performance.md`
+- [ ] 12/13: `pg_dump` + `mongodump` into `db/backup/` (made and restore-tested; commit for final submission)
 
 **Report:** data sources and row counts per table; index and optimization results.
 

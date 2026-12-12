@@ -166,10 +166,7 @@ Other settled points:
   - DB rules R1–R11 and the concurrency locks.
 - **Also built and tested:** transfers (`insert_expense()` + `insert_repayment()`), exchanges, operator `/admin/*`.
 - **Not started:**
-  - MongoDB event design and analysis queries;
-  - data generator (≥1M expenses);
-  - performance and index work;
-  - backups;
+  - MongoDB: richer events and the analysis query (A5);
   - most frontend pages.
 - **Open list:** the README [TODO](README.md#todo).
 

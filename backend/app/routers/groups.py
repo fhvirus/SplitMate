@@ -12,7 +12,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, status
 
 from ..auth import Conn, CurrentUser
-from ..deps import require_member
+from ..deps import currency_minor_unit, require_member
 from ..schemas import AuditOut, GroupIn, GroupOut
 from ..services.audit import write_audit
 
@@ -41,6 +41,7 @@ def list_my_groups(user: CurrentUser, conn: Conn):
 
 @router.post("", response_model=GroupOut, status_code=201)
 def create_group(body: GroupIn, user: CurrentUser, conn: Conn):
+    currency_minor_unit(conn, body.base_currency)  # unknown or inactive -> 422
     group = conn.execute(
         """
         INSERT INTO groups (group_name, base_currency, settlement_mode, created_by)

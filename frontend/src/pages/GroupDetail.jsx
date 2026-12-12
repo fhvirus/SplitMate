@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import NotFound from "./NotFound";
 
-// Sections still to build. Each one calls an endpoint that currently returns 501.
+// Sections still to build. Their endpoints are ready (shapes: backend/tests/test_spec_*.py); only the UI is missing.
 const TODO_SECTIONS = [
   ["Expenses", "expenses"],
   ["Balances", "balances"],

@@ -1,0 +1,53 @@
+                                                                                    QUERY PLAN                                                                                     
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Incremental Sort  (cost=26514.27..26569.55 rows=144 width=84) (actual time=165.196..166.588 rows=36 loops=1)
+   Sort Key: category_spending.currency, (rank() OVER (?)), category_spending.category
+   Presorted Key: category_spending.currency
+   Full-sort Groups: 2  Sort Method: quicksort  Average Memory: 27kB  Peak Memory: 27kB
+   Buffers: shared hit=195 read=15564
+   ->  WindowAgg  (cost=26513.92..26563.07 rows=144 width=84) (actual time=164.802..166.569 rows=36 loops=1)
+         Run Condition: (rank() OVER (?) <= 3)
+         Buffers: shared hit=192 read=15564
+         ->  Incremental Sort  (cost=26513.92..26560.55 rows=144 width=76) (actual time=164.779..166.404 rows=144 loops=1)
+               Sort Key: category_spending.currency, category_spending.total_spending DESC
+               Presorted Key: category_spending.currency
+               Full-sort Groups: 4  Sort Method: quicksort  Average Memory: 26kB  Peak Memory: 26kB
+               Buffers: shared hit=192 read=15564
+               ->  Subquery Scan on category_spending  (cost=26513.63..26554.07 rows=144 width=76) (actual time=164.603..166.298 rows=144 loops=1)
+                     Buffers: shared hit=189 read=15564
+                     ->  Finalize GroupAggregate  (cost=26513.63..26552.63 rows=144 width=84) (actual time=164.602..166.282 rows=144 loops=1)
+                           Group Key: e.currency, c.name
+                           Buffers: shared hit=189 read=15564
+                           ->  Gather Merge  (cost=26513.63..26547.23 rows=288 width=52) (actual time=164.582..166.071 rows=432 loops=1)
+                                 Workers Planned: 2
+                                 Workers Launched: 2
+                                 Buffers: shared hit=189 read=15564
+                                 ->  Sort  (cost=25513.60..25513.96 rows=144 width=52) (actual time=161.989..161.998 rows=144 loops=3)
+                                       Sort Key: e.currency, c.name
+                                       Sort Method: quicksort  Memory: 41kB
+                                       Buffers: shared hit=189 read=15564
+                                       Worker 0:  Sort Method: quicksort  Memory: 41kB
+                                       Worker 1:  Sort Method: quicksort  Memory: 41kB
+                                       ->  Partial HashAggregate  (cost=25506.64..25508.44 rows=144 width=52) (actual time=161.843..161.867 rows=144 loops=3)
+                                             Group Key: e.currency, c.name
+                                             Batches: 1  Memory Usage: 96kB
+                                             Buffers: shared hit=159 read=15564
+                                             Worker 0:  Batches: 1  Memory Usage: 96kB
+                                             Worker 1:  Batches: 1  Memory Usage: 96kB
+                                             ->  Hash Left Join  (cost=1.27..21339.97 rows=416667 width=17) (actual time=0.061..103.569 rows=333333 loops=3)
+                                                   Hash Cond: (e.category_id = c.category_id)
+                                                   Buffers: shared hit=159 read=15564
+                                                   ->  Parallel Seq Scan on expenses e  (cost=0.00..19858.67 rows=416667 width=11) (actual time=0.024..50.780 rows=333333 loops=3)
+                                                         Filter: (NOT is_deleted)
+                                                         Buffers: shared hit=128 read=15564
+                                                   ->  Hash  (cost=1.12..1.12 rows=12 width=10) (actual time=0.008..0.008 rows=12 loops=3)
+                                                         Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                                         Buffers: shared hit=3
+                                                         ->  Seq Scan on categories c  (cost=0.00..1.12 rows=12 width=10) (actual time=0.004..0.005 rows=12 loops=3)
+                                                               Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=319 read=5
+ Planning Time: 2.319 ms
+ Execution Time: 167.205 ms
+(49 rows)
+
