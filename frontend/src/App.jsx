@@ -23,7 +23,7 @@ export default function App() {
         <Link to="/" className="brand">SplitMate</Link>
         {user && (
           <nav>
-            <Link to="/">Groups</Link>
+            <Link to="/">Home</Link>
             {user.role === "operator" && <Link to="/admin">Operator</Link>}
             <span className="muted">{user.user_name}</span>
             <button className="link" onClick={logout}>Log out</button>

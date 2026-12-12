@@ -7,7 +7,7 @@ Users create or join groups and record shared expenses, repayments and currency 
 > **Status (2026-12-09):** database, login/register, groups (create, join, leave, mode switch, history), expenses,
 > repayments, balances, debts, settlement suggestions and "my records" work in the API, with tests. Transfers, operator
 > features and exchanges work in the API too.
-> The web app has login and groups only so far. What's left: [TODO](#todo) below.
+> The web app has login, friends, groups, debt records, payoffs and balances. What's left: [TODO](#todo) below.
 
 ## Contents
 
@@ -63,8 +63,8 @@ Users create or join groups and record shared expenses, repayments and currency 
   "at what hours" analysis (A5) shows a flat line
 
 **Frontend**
-- [ ] Group page: records, balances, debts, suggestions, history
-- [ ] Forms: expense, repayment, exchange, transfer
+- [ ] Group page: suggestions, history (records, balances and debts are on the group page)
+- [ ] Forms: exchange, transfer (expense and repayment forms are on the group page)
 - [ ] Operator pages
 - [ ] On HTTP 409, show the server's message (`detail`): it says whether someone else edited the record ("Reload") or why the change isn't allowed
 - [ ] A click-through checklist to run by hand before the demo (`docs/demo-checklist.md`)
@@ -127,7 +127,9 @@ Users create or join groups and record shared expenses, repayments and currency 
 - [x] SQL injection: every query uses parameters ([how](#writing-sql-in-the-backend-avoid-sql-injection))
 
 **Frontend**
-- [x] Log in, register; list and create groups; group page with members
+- [x] Log in, register; home page with friends (two-person groups) and groups
+- [x] Group page: members, debt records, payoff records, standard currency, each person's assets and debts
+- [x] Forms to add a debt record (equal split, one or more creditors) and a payoff
 
 </details>
 
@@ -313,7 +315,7 @@ SplitMate/
 │   └── src/
 │       ├── api.js              # fetch wrapper, adds JWT, ApiError (message = server detail)
 │       ├── auth.jsx            # login state
-│       └── pages/              # Login, Register, Groups done; GroupDetail, Admin partly TODO
+│       └── pages/              # Login, Register, Home, group records done; Admin TODO
 └── docs/
     ├── schema.md               # how to see the schema; differences from the revised proposal
     ├── schema-diagram.md       # ER diagram (Mermaid), generated from the DB

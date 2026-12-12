@@ -41,36 +41,37 @@ The email is only used as your login name; nothing is sent to it.
 To try the system as two people (for example, two friends splitting a bill), register two accounts
 and use two browser windows, one of them private/incognito, so each window has its own login.
 
-## 3. Groups
+## 3. Friends and groups
 
-On **My groups**:
+The home page has two lists:
 
-1. Under **New group**, type a name (e.g. "Tokyo trip").
-2. Pick the **base currency** (used later to show totals) and the **settlement mode**:
-   - **原始債權 (original debts):** every expense creates debts ("Bob owes Alice 100"), and repayments settle specific debts.
-   - **簡化淨額 (simplified net):** the system only keeps each person's net balance per currency and suggests the fewest payments.
-     A group can switch from original to simplified later, but never back.
-3. Click **Create**. You are the first member.
+- **Friends** — a group of exactly two people. **Add friend**, type a name and the standard currency, then **Create**. Share the **group ID** on that page so the other person can join.
+- **Groups** — three or more people. **Add group** also asks for the settlement mode:
+  - **Original debts:** every expense creates debts ("Bob owes Alice 100"), and a payoff settles those debts.
+  - **Simplified net:** the system only keeps each person's net balance per currency.
+    A group can switch from original to simplified later, but never back (not on this page yet).
 
-Click a group to open it. The page shows its members and its **Group ID**.
+A group of exactly two people is listed under Friends. Until the second person joins, a friend you just added stays under Friends on this browser.
 
-**Join a group:** ask a member for the Group ID, paste it under **Join a group** on My groups, and click **Join**. No approval is needed.
+**Join:** paste a group ID under **Join with a group ID** and click **Join**. No approval is needed.
 
-**Leave a group:** on the group's page, click **Leave group**. You can only leave when you're settled up: you owe nothing and nobody owes you, in every currency. Your past records stay in the group, but you can't be added to new ones. You can re-join later with the Group ID.
+**Leave:** on the page, click **Leave**. You can only leave when you're settled up: you owe nothing and nobody owes you, in every currency. Your past records stay, but you can't be added to new ones. You can re-join later with the group ID.
 
-## 4. Expenses, repayments, balances *(API only for now)*
+## 4. Debt records, payoffs and balances
 
-The group page has placeholders for these sections. Expenses, repayments, balances, the debt list and
-suggested repayments already work in the API (see [Try the API in the browser](#try-the-api-in-the-browser));
-the web pages are being built:
+Open a friend or a group.
 
-| Section | What it will do |
+| Section | What it shows |
 |---|---|
-| Expenses | Record who paid and how the cost is split (equally, by ratio, or exact amounts) |
-| Repayments | Record that someone paid someone back |
-| Balances | Show what each member is owed or owes, per currency |
-| Suggested repayments | Show who should pay whom to settle up |
-| History | Show who changed what, and when |
+| Balances | The group's **standard currency**, and each person's **asset** (the group owes them) and **debt** (they owe), per currency, plus a net in the standard currency |
+| Debt records | Each expense: amount, currency, creditors (who paid) and debtors (who owes). Several people can be on either side |
+| Payoff records | Each repayment: amount, currency, the creditor who received it and the debtor who paid |
+
+**Add debt record** splits the amount equally across the debtors you check. One creditor can pay the whole amount, or several creditors can each enter what they paid.
+
+**Add payoff record** records one person paying another back. In original-debts mode it is applied to the oldest open debts in that currency.
+
+Suggested repayments and the change history are still API-only. See [Try the API in the browser](#try-the-api-in-the-browser).
 
 ### Try the API in the browser
 

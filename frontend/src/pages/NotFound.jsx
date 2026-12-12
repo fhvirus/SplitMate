@@ -7,7 +7,7 @@ export default function NotFound({ what = "page" }) {
     <section className="card">
       <h1>Not found</h1>
       <p className="muted">This {what} doesn't exist, or you don't have access to it.</p>
-      <Link to="/">Back to your groups</Link>
+      <Link to="/">Back to home</Link>
     </section>
   );
 }
