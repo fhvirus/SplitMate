@@ -8,6 +8,9 @@ from datetime import datetime, timedelta, timezone
 import psycopg
 from pymongo import MongoClient
 
+TAIPEI = timezone(timedelta(hours=8))
+HOUR_WEIGHTS = [1, 1, 1, 1, 1, 1, 2, 4, 5, 5, 5, 6, 8, 6, 5, 5, 5, 6, 8, 10, 12, 11, 8, 4]  # 00:00 .. 23:00
+
 
 def main():
     parser = argparse.ArgumentParser()
@@ -120,11 +123,13 @@ def main():
             if method == "POST":
                 duration *= 1.8
 
-            # TODO: hours are uniform, so A5 "at what hours" shows a flat line.
-            # Pick the hour with weights (e.g. evening peak), then random min/sec.
-            at = now - timedelta(
-                seconds=rng.randint(0, 180 * 86400)
-            )
+            # Hour of day in Taipei time, weighted: low at night, a lunch
+            # bump and an evening peak, so A5 "at what hours" has a shape.
+            # Days start at 1 so no timestamp lands in the future.
+            day = (now.astimezone(TAIPEI) - timedelta(days=rng.randint(1, 180))).date()
+            hour = rng.choices(range(24), weights=HOUR_WEIGHTS)[0]
+            at = datetime(day.year, day.month, day.day, hour,
+                          rng.randint(0, 59), rng.randint(0, 59), tzinfo=TAIPEI)
 
             documents.append({
                 "user_id": uid,

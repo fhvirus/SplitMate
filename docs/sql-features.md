@@ -180,7 +180,7 @@ index experiments at 1M rows (`docs/performance.md`).
 | A2 | Groups with long-outstanding debts | PostgreSQL | Done |
 | A3 | Average repayment time by currency | PostgreSQL | Done |
 | A4 | Monthly cross-currency usage | PostgreSQL | Done |
-| A5 | Which features are used most, and at what hours? | MongoDB `activity_logs` (write the aggregation pipeline) | TODO |
+| A5 | Which features are used most, how fast are they, and at what hours? | MongoDB `activity_logs` (aggregation pipeline) | Done |
 
 
 ### A1. Top spending categories by currency
@@ -314,5 +314,82 @@ ORDER BY month;
 Result: Measures the percentage of expenses whose currency differs from the group base currency.
 
 This is a read-only analysis query. No database rows are modified.
+
+### A5. MongoDB: feature usage, speed and busy hours
+
+Question: which features (API routes) are used most, how fast are they, how often do they fail,
+and at what hours of the day (Taipei time) is the system busy?
+
+Data: the `activity_logs` collection, one document per API request
+(`{user_id, method, path, route, query, status, duration_ms, at}`, written by `backend/app/logging_mw.py`).
+`route` is the URL pattern (`/api/groups/{group_id}`), so all groups count as one feature.
+
+Run from the repo folder (full script with printing: [`db/analysis/a5.js`](../db/analysis/a5.js);
+for the 100k synthetic logs use the `splitmate_bench` database):
+
+```bash
+docker compose exec -T mongo mongosh --quiet splitmate --eval "$(cat db/analysis/a5.js)"
+```
+
+The pipeline: one `$facet` runs two groupings over the same documents.
+
+```js
+db.activity_logs.aggregate([
+  { $match: { route: { $ne: null } } },
+  { $facet: {
+      by_feature: [
+        { $group: {
+            _id: { method: "$method", route: "$route" },
+            requests: { $sum: 1 },
+            users:    { $addToSet: "$user_id" },
+            avg_ms:   { $avg: "$duration_ms" },
+            p95_ms:   { $percentile: { input: "$duration_ms", p: [0.95], method: "approximate" } },
+            errors:   { $sum: { $cond: [{ $gte: ["$status", 400] }, 1, 0] } } } },
+        { $project: {
+            _id: 0,
+            feature:   { $concat: ["$_id.method", " ", "$_id.route"] },
+            requests:  1,
+            users:     { $size: { $setDifference: ["$users", [null]] } },
+            avg_ms:    { $round: ["$avg_ms", 1] },
+            p95_ms:    { $round: [{ $arrayElemAt: ["$p95_ms", 0] }, 1] },
+            error_pct: { $round: [{ $multiply: [100, { $divide: ["$errors", "$requests"] }] }, 1] } } },
+        { $sort: { requests: -1, feature: 1 } },
+        { $limit: 10 } ],
+      by_hour: [
+        { $group: {
+            _id: { $hour: { date: "$at", timezone: "Asia/Taipei" } },
+            requests: { $sum: 1 },
+            avg_ms:   { $avg: "$duration_ms" } } },
+        { $project: { _id: 0, hour: "$_id", requests: 1, avg_ms: { $round: ["$avg_ms", 1] } } },
+        { $sort: { hour: 1 } } ] } }
+])
+```
+
+Result on the dev system's own logs (a short click-through, 2026-12-13). For the report, rerun it on
+the 100k benchmark logs (`splitmate_bench`, generated with the hour pattern):
+
+```
+Top features (requests, distinct users, avg / p95 ms, error %)
+  GET /api/currencies                                41      3        9 /    20.6 ms  0%
+  GET /api/categories                                26      3      8.6 /    19.6 ms  0%
+  GET /api/groups/{group_id}                         23      2       19 /    41.5 ms  0%
+  GET /api/groups/{group_id}/balances                21      2     28.4 /    58.1 ms  0%
+  ...
+Requests per hour (Asia/Taipei)
+  16:00       76  ##################
+  20:00      170  ########################################
+```
+
+What it is for:
+- **Busiest and slowest features** are where an index or a cache pays off first
+  (e.g. `balances` is among the slowest: it reads the `v_member_balances` view).
+- **Quiet hours** are when to run backups and maintenance; **busy hours** are when not to.
+- A high **error %** on one route points at a confusing form or a broken client.
+
+Why MongoDB: the logs are written once and never updated, there are many of them, and their fields
+can grow (e.g. search terms later) without a schema change. `$facet`, `$percentile` (MongoDB 7) and
+`$hour` with a time zone do the whole analysis in one pass on the database.
+
+This is read-only: no documents are modified.
 
 A2 optimization and benchmark results are documented in [performance.md](performance.md).
