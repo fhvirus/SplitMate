@@ -3,6 +3,7 @@
 from fastapi import APIRouter, HTTPException, Query, status
 
 from ..auth import Conn, Operator
+from ..deps import currency_minor_unit
 from ..schemas import (CategoryIn, CategoryOut, CurrencyIn, CurrencyOut, CurrencyUpdateIn, RateIn, UserOut,
                        UserStatusIn)
 from ..services.audit import write_audit
@@ -52,6 +53,9 @@ def add_rate(body: RateIn, op: Operator, conn: Conn):
     """Add a rate, or correct the stored one for the same pair and day."""
     if body.base_code == body.quote_code:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Base and quote currencies must differ")
+    for code in (body.base_code, body.quote_code):
+        # Unknown -> 422 naming the code. Inactive is allowed: old records in it still need rates.
+        currency_minor_unit(conn, code, old_code=code)
     row = conn.execute(
         """
         INSERT INTO exchange_rates (base_code, quote_code, rate_date, rate, source)
@@ -60,7 +64,7 @@ def add_rate(body: RateIn, op: Operator, conn: Conn):
         RETURNING base_code, quote_code, rate_date, rate, source
         """,
         body.model_dump(),
-    ).fetchone()  # unknown currency -> ForeignKeyViolation -> 422 (main.py)
+    ).fetchone()
     _audit(conn, op, "currency", f"{body.base_code}/{body.quote_code}", "update", body.model_dump())
     return row
 
