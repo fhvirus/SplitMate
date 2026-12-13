@@ -25,6 +25,16 @@ Why the foreign key doesn't already do this: inserting an expense takes only `FO
 
 ## Demo script (≥2 clients)
 
-TODO: two browser windows, two users, same group:
-1. Both open the same expense, both edit, second save shows "edited by someone else".
-2. Both repay the same debt at once, second is rejected.
+Two browser windows on the same laptop (one normal, one private, so each has its own login), same group.
+Full click-through: [demo-checklist.md](demo-checklist.md).
+
+1. **Both repay the same debt at once (works in the web app).** Log in as bob in both windows, open the group,
+   click **Fill payoff** on bob's suggestion in both, then **Save payoff** in both as close together as possible.
+   One saves; the other shows "debt …: already settled …, cannot apply … more". The row lock in rule R6
+   (`SELECT … FOR UPDATE` on the debt) makes the second transaction wait and then see the first payment.
+   Reload the losing window to see the single payoff. Checked in Chrome on 2026-12-13.
+2. **Both edit the same expense (API only for now).** The web app has no edit form yet, so show it in
+   `/docs` (Swagger) in two windows: `PUT /api/expenses/{id}` twice with the same `version`. The first returns
+   200, the second 409 "Someone else changed this expense. Reload and try again." (optimistic locking, R10).
+3. **Leave while owing (works in the web app).** carol clicks **Leave** while she still owes: "You still have an
+   unsettled balance …". Rule R11 reads the balances after locking her membership row.

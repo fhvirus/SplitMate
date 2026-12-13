@@ -65,8 +65,10 @@ currency from the latest stored rate, proposal 1.2.3), debt list, and suggestion
 
 **Planned but not in this round:**
 - exchange endpoints (`routers/exchanges.py`)
-- FX cross rates via EUR in `services/fx.py`, plus loading real rates (until then a total is null
-  when no direct or inverse rate is stored)
+- ~~FX cross rates via EUR~~ done 2026-12-13: `services/fx.latest_rate` uses the newer of the direct
+  (or inverse) pair and the cross rate via EUR; on the same day the direct pair wins (an operator's
+  correction). A total is null only when neither exists. Past records are never re-priced: rates only
+  feed the estimated total.
 
 ## D5. Rules kept as implemented (were 待討論 in the proposal)
 
