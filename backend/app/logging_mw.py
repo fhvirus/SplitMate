@@ -4,8 +4,8 @@ Every API request becomes one document in `activity_logs`:
     {user_id, method, path, route, status, duration_ms, at}
 
 If MongoDB is down, logging is skipped for 30 s instead of slowing every request.
-TODO: richer events (search terms, which group/expense was opened) and the
-      analysis queries in docs/sql-features.md.
+Analysed by A5 (db/analysis/a5.js, docs/sql-features.md). Optional later: richer
+events (search terms, which group/expense was opened).
 """
 
 import logging

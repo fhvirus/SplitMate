@@ -145,7 +145,7 @@ Full text: [docs/decisions.md](docs/decisions.md). Where the repo differs from t
 | D1 | An expense with live repayments: only the title, date, category and notes can change (money edits → 409) |
 | D2 | Balances = unpaid debts (original mode, and pre-switch records) + raw simplified-mode records (`v_member_balances`) |
 | D3 | Settlement suggestions are per currency (greedy matching, `services/settlement._match`) |
-| D4 | Base-currency totals use the latest stored rate (direct or inverse pair). EUR cross rates and exchanges come later. |
+| D4 | Base-currency totals use the newest rate: direct/inverse pair or cross rate via EUR (same day: direct wins) |
 | D5 | Keep R8 (can't delete an expense with repayments) and R3 (members who left can't be on new records); keep `expenses.amount` (R1); an exchange is always between 2 members |
 | D6 / R11 | Leave only with a zero balance in every currency; in original mode, also no unpaid debts owed by or to you |
 
@@ -164,10 +164,13 @@ Other settled points:
   - repayments (`insert_repayment()` is reusable);
   - balances, debts, suggestions, `/me/records`;
   - DB rules R1–R11 and the concurrency locks.
-- **Also built and tested:** transfers (`insert_expense()` + `insert_repayment()`), exchanges, operator `/admin/*`.
-- **Not started:**
-  - MongoDB: richer events and the analysis query (A5);
-  - most frontend pages.
+- **Also built and tested:** transfers (`insert_expense()` + `insert_repayment()`), exchanges, operator `/admin/*`,
+  base-currency totals with cross rates via EUR (`services/fx.py`).
+- **Data and analysis:** 1M-row generator, ECB rates, A1–A4 (PostgreSQL) and A5 (MongoDB) in `db/analysis/`.
+- **Web app:** login, friends/groups, the group page (records, payoffs, balances, suggestions, history), the operator
+  page. Demo accounts include the operator `olivia@splitmate.test`.
+- **Not built yet:** edit forms, exchange and transfer forms, a "my records" page (all work in the API);
+  optional richer MongoDB events.
 - **Open list:** the README [TODO](README.md#todo).
 
 ## 7. Docs to update with code

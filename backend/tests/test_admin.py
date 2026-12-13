@@ -45,7 +45,11 @@ def test_rate_correction_replaces_same_day(client, register, db):
     assert client.post("/api/admin/rates", json={**rate, "rate": "31.5"}, headers=op.headers).status_code == 201
     rows = db.execute("SELECT rate FROM exchange_rates WHERE base_code = 'USD' AND quote_code = 'TWD'").fetchall()
     assert [str(r["rate"]) for r in rows] == ["31.50000000"]
-    assert client.post("/api/admin/rates", json={**rate, "base_code": "ZZZ"}, headers=op.headers).status_code == 422
+    bad = client.post("/api/admin/rates", json={**rate, "base_code": "USX"}, headers=op.headers)
+    assert bad.status_code == 422 and bad.json()["detail"] == "Unknown or inactive currency: USX"
+    # A deactivated currency still gets rates: old records in it still show converted totals.
+    assert client.patch("/api/admin/currencies/THB", json={"is_active": False}, headers=op.headers).status_code == 200
+    assert client.post("/api/admin/rates", json={**rate, "base_code": "THB"}, headers=op.headers).status_code == 201
 
 
 def test_overview_report(client, register, make_group, add_member):

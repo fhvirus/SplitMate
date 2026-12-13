@@ -41,6 +41,26 @@ def test_totals_in_base_currency(client, trio, db):
     assert body["rate_date"] == "2026-11-30"
 
 
+def test_totals_use_cross_rates_via_eur(client, trio, db):
+    """ECB publishes only EUR->X rates: TWD totals of USD balances go through EUR."""
+    t = trio(mode="simplified")                                      # base currency TWD
+    expense(client, t, 20, splitters="ab", currency="USD")          # bob owes alice 10 USD
+    db.execute("INSERT INTO exchange_rates (base_code, quote_code, rate_date, rate) VALUES "
+               "('EUR', 'TWD', '2026-11-30', 35), ('EUR', 'USD', '2026-11-30', 1.25), "
+               "('EUR', 'TWD', '2026-12-01', 99)")                  # newer, but no EUR->USD that day
+    body = get(client, t, "balances")
+    totals = {u["user_id"]: u["amount_in_base"] for u in body["totals"]}
+    assert totals == {t["a"]["user_id"]: "280.00", t["b"]["user_id"]: "-280.00"}  # 10 USD * 35 / 1.25
+    assert body["rate_date"] == "2026-11-30"
+
+    # An older direct rate doesn't win over a newer cross rate ...
+    db.execute("INSERT INTO exchange_rates (base_code, quote_code, rate_date, rate) VALUES ('USD', 'TWD', '2026-11-01', 30)")
+    assert get(client, t, "balances")["totals"][0]["amount_in_base"] == "280.00"
+    # ... but a direct rate on the same day does (an operator's correction).
+    db.execute("INSERT INTO exchange_rates (base_code, quote_code, rate_date, rate) VALUES ('USD', 'TWD', '2026-11-30', 32)")
+    assert get(client, t, "balances")["totals"][0]["amount_in_base"] == "320.00"
+
+
 def test_original_mode(client, trio):
     t = trio()
     e1 = expense(client, t, 300, date="2026-12-01")                  # bob, carol owe alice 100 each

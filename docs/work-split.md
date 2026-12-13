@@ -58,7 +58,8 @@ Your spec tests: `backend/tests/test_spec_groups.py`, `test_spec_other.py`.
 - [x] Transfers: one transaction, repayment in source group + expense in target group (uses B's repayment function)
 - [x] `GET /me/records`: my records across groups, or in one group
 - [x] Operator (`/admin/...`): currencies, rates, categories, list/suspend users, overview report
-- [ ] Mongo: richer events (search terms, which group/expense was opened) + analysis query A5
+- [x] Mongo: analysis query A5 (`db/analysis/a5.js`)
+- [ ] Optional: richer Mongo events (search terms, which group/expense was opened)
 
 **Report:** NoSQL section, operator features, the 5 user/operator features in `docs/sql-features.md`.
 
@@ -66,12 +67,13 @@ Your spec tests: `backend/tests/test_spec_groups.py`, `test_spec_other.py`.
 
 Build against the contracts in the spec test docstrings; you don't need to wait for the backend. Until an endpoint works, show sample data shaped like the contract.
 
-- [ ] Group page: expenses, balances, debts (original mode), suggestions, history
-- [ ] Forms: expense (equal / ratio / exact), repayment, exchange, transfer
-- [ ] Join a group by ID; "switch to simplified" button with a confirmation (it's one-way)
-- [ ] Operator pages
-- [ ] On HTTP 409: show the response's `detail` (stale edit → "Reload", or e.g. "This expense has repayments")
-- [ ] `docs/demo-checklist.md`: 10–15 clicks to check by hand before the demo
+- [x] Group page: expenses, balances, debts (original mode), suggestions, history
+- [x] Forms: expense (equal / ratio / exact), repayment
+- [ ] Forms: exchange, transfer; edit forms for expenses and repayments
+- [x] Join a group by ID; "switch to simplified" button with a confirmation (it's one-way)
+- [x] Operator pages
+- [x] On HTTP 409: show the response's `detail` (e.g. "This expense has repayments"); the stale-edit case needs the edit forms
+- [x] `docs/demo-checklist.md`: 10–15 clicks to check by hand before the demo
 - [ ] 12/12: record the video (10–15 min, real voices), slides PDF, 100-word summary, 1 screenshot
 
 **Report:** frontend and client-server architecture.

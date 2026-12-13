@@ -49,7 +49,7 @@ The home page has two lists:
 - **Groups** — three or more people. **Add group** also asks for the settlement mode:
   - **Original debts:** every expense creates debts ("Bob owes Alice 100"), and a payoff settles those debts.
   - **Simplified net:** the system only keeps each person's net balance per currency.
-    A group can switch from original to simplified later, but never back (not on this page yet).
+    A group can switch from original to simplified later with **Switch to simplified** on its page, but never back.
 
 A group of exactly two people is listed under Friends. Until the second person joins, a friend you just added stays under Friends on this browser.
 
@@ -61,17 +61,23 @@ A group of exactly two people is listed under Friends. Until the second person j
 
 Open a friend or a group.
 
+The buttons **Add debt record** and **Add payoff record** are at the top. Below them, the page has two columns:
+
 | Section | What it shows |
 |---|---|
-| Balances | The group's **standard currency**, and each person's **asset** (the group owes them) and **debt** (they owe), per currency, plus a net in the standard currency |
-| Debt records | Each expense: amount, currency, creditors (who paid) and debtors (who owes). Several people can be on either side |
-| Payoff records | Each repayment: amount, currency, the creditor who received it and the debtor who paid |
+| Payoff records (left) | **Suggested payoffs** (who should pay whom, per currency, with **Fill payoff**), then each repayment: amount, currency, the creditor who received it and the debtor who paid |
+| Debt records (left) | Each expense: amount, currency, creditors (who paid) and debtors (who owes). Several people can be on either side |
+| Members (right) | Current members, and who has left |
+| Balances (right) | The group's **standard currency**, and each person's **asset** (the group owes them) and **debt** (they owe), per currency, plus a net in the standard currency. The net uses the newest stored exchange rate; "No exchange rate" means none is stored yet (an operator can add one) |
+| History (right) | Who changed what and when: records added, edited or deleted, members joining or leaving, the mode switch |
 
-**Add debt record** splits the amount equally across the debtors you check. One creditor can pay the whole amount, or several creditors can each enter what they paid.
+**Add debt record:** a description, date, currency, amount and optional category and note. Split it **equally**, by **exact amounts**, or **by ratio** across the debtors you check. One creditor can pay the whole amount, or several creditors can each enter what they paid.
 
-**Add payoff record** records one person paying another back. In original-debts mode it is applied to the oldest open debts in that currency.
+**Add payoff record** records one person paying another back, in the same currency as the debt. In original-debts mode it is applied to the oldest open debts first. **Fill payoff** on a suggestion fills the form for you.
 
-Suggested repayments and the change history are still API-only. See [Try the API in the browser](#try-the-api-in-the-browser).
+**Delete** removes a record from the totals but keeps it in the list (shown as deleted). A debt record that already has payoffs can't be deleted: delete its payoffs first.
+
+*(not yet)* Editing a record, exchanges between two currencies, moving a debt to another group, and a "my records" page across all groups: these work in the API only. See [Try the API in the browser](#try-the-api-in-the-browser).
 
 ### Try the API in the browser
 
@@ -97,14 +103,20 @@ The API page at **http://localhost:5173/docs** lets you call every endpoint, but
 ## 5. Operator account (業務經營者)
 
 Operators are SplitMate staff. They see an extra **Operator** link at the top.
-There is no sign-up for operators: register a normal account, then promote it from a terminal in the repo folder:
+With the demo data on (the default), log in as **`olivia@splitmate.test` / `demo1234`**.
+There is no sign-up for operators. To make another account an operator, promote it from a terminal in the repo folder:
 
 ```bash
 docker compose exec postgres psql -U splitmate -d splitmate \
   -c "UPDATE users SET role='operator' WHERE email='you@example.com'"
 ```
 
-Log out and log in again to see the **Operator** link. *(not yet)* The operator pages for currencies, rates, categories, users and reports.
+Log out and log in again to see the **Operator** link. The operator page has:
+- **Overview:** users by status, groups by mode, expenses per currency, top categories.
+- **Users:** search by name or email; suspend or reactivate (a suspended user is logged out and can't log in).
+- **Currencies:** add one (0–2 decimals), deactivate or activate. A deactivated currency stays on old records.
+- **Exchange rates:** add a rate, or correct the one for the same pair and day.
+- **Categories:** add one.
 
 ## 6. Something's wrong?
 

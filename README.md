@@ -4,10 +4,12 @@ DB115-1 Final Project: a multi-currency group expense-splitting system (多幣�
 
 Users create or join groups and record shared expenses, repayments and currency exchanges. They then view who owes whom, either as **original debts** (原始債權) or as **simplified net balances** (簡化淨額).
 
-> **Status (2026-12-09):** database, login/register, groups (create, join, leave, mode switch, history), expenses,
-> repayments, balances, debts, settlement suggestions and "my records" work in the API, with tests. Transfers, operator
-> features and exchanges work in the API too.
-> The web app has login, friends, groups, debt records, payoffs and balances. What's left: [TODO](#todo) below.
+> **Status (2026-12-13):** every feature works in the API, with tests: accounts, groups, expenses, repayments,
+> balances, debts, suggestions, history, my records, exchanges, transfers and the operator features. The 1M-row
+> data set, analysis queries A1–A5 (A5 on MongoDB) and the A2 optimization are done.
+> The web app has login, friends and groups, the group page (records, payoffs, balances, suggestions, history,
+> mode switch, leave) and the operator page. Not in the web app yet: editing records, exchanges, transfers and
+> "my records" (API only). What's left: [TODO](#todo) below.
 
 ## Contents
 
@@ -43,7 +45,8 @@ Users create or join groups and record shared expenses, repayments and currency 
 - [x] Exchanges: create, list, delete (simplified-mode groups only)
 - [x] Operator features: currencies, rates, categories, suspend users, overview report
 - [x] Write `audit_logs` rows for exchanges, transfers and operator actions, in the same transaction (`services/audit.py`)
-- [ ] Later (decisions D3/D4): FX cross rates via EUR (`services/fx.py`); suggestions and charts in the base currency
+- [x] FX cross rates via EUR (`services/fx.py`): base-currency totals work with ECB rates (the newest of direct and cross rate wins)
+- [ ] Later (decision D3): suggestions and charts in the base currency
 
 **Data and performance**
 - [ ] Generated exchanges (`db/seed/generate.py`): use the real ECB rate for the date instead of a random EUR→USD
@@ -56,26 +59,29 @@ Users create or join groups and record shared expenses, repayments and currency 
   `idx_allocations_debt` and allows 4-decimal currencies)
 
 **NoSQL (MongoDB)**
-- [ ] Design of the `activity_logs` documents (page views, searches, actions)
-- [ ] Richer events: search terms, which group or expense was opened
-- [ ] At least one analysis query on the logs
-- [ ] Synthetic logs (`db/seed/generate_mongo.py`): weight the hour of day. All hours are equally likely now, so the
-  "at what hours" analysis (A5) shows a flat line
+- [ ] Optional: richer events (search terms, which group or expense was opened). Today each document is one API
+  request (route, user, status, duration, time), which is what A5 analyses
+- [ ] Rerun `db/seed/generate_mongo.py` on the benchmark data, so its hours follow the new daily pattern, then rerun
+  A5 there for the report (`docs/sql-features.md` A5)
 
 **Frontend**
-- [ ] Group page: suggestions, history (records, balances and debts are on the group page)
+- [x] Group page: records, balances, debts, suggestions, history
+- [ ] Edit forms for debt records and payoffs (`PUT` with `version`). Needed to show the "edited by someone else"
+  409 in the web app (`docs/concurrency.md` "Demo script"); until then, show it in `/docs`
 - [ ] Forms: exchange, transfer (expense and repayment forms are on the group page)
-- [ ] Operator pages
-- [ ] On HTTP 409, show the server's message (`detail`): it says whether someone else edited the record ("Reload") or why the change isn't allowed
-- [ ] A click-through checklist to run by hand before the demo (`docs/demo-checklist.md`)
+- [ ] A "my records" page across groups (`GET /me/records`)
+- [ ] After a save is rejected (e.g. a payoff that lost a race), reload the group page data: today the losing window
+  keeps showing the old suggestion until a manual reload
+- [x] Operator pages (`pages/Admin.jsx`)
+- [x] Errors show the server's message (`detail`), e.g. "This expense has repayments. Delete those first."
+- [x] A click-through checklist to run by hand before the demo ([docs/demo-checklist.md](docs/demo-checklist.md))
 
 **Security, before the demo**
 - [ ] Set a real `JWT_SECRET` on the demo laptop. The default `dev-only-secret-change-me` is public, so anyone who can reach the app can sign a login token for any user, operators too.
   Fix: put `JWT_SECRET=<output of openssl rand -hex 32>` in `.env`. Changing it logs everyone out.
-
-**Minor (if time allows)**
-- [ ] Soft-deleting an expense doesn't lock its members' rows, so a leave at that exact moment can miss the change in balance
-  (`shortcut:` note in `db/constraints.sql`, R11).
+- [ ] Before letting other machines reach the app (opening the ports), also set `SEED_DEMO=false` in `.env`:
+  the demo accounts, including the operator `olivia@splitmate.test`, use the public password `demo1234`.
+  Safe as is while the app only listens on this laptop (the default).
 
 <details>
 <summary><b>Done so far</b> (click to expand)</summary>
@@ -95,11 +101,14 @@ Users create or join groups and record shared expenses, repayments and currency 
 - [x] Reference data: 12 currencies, 12 categories (`db/seed/reference_data.sql`)
 - [x] Baseline indexes on foreign keys, plus covering indexes for debt sums (`db/indexes.sql`, [docs/performance.md](docs/performance.md))
 - [x] Money checks match the column sizes: ratio weights at most 4 decimals, currencies at most 2
+- [x] Deleting a record, or changing its amounts, can't give a member who left a balance (R3); deleting an expense
+  locks the membership rows of the people it affects, so a leave at the same moment waits (R11)
 
 **Data and performance**
 - [x] Real ECB daily exchange rates (`db/seed/load_rates.py`)
 - [x] Data generator: 1M `expenses`, ~12M rows in all, plus 100k MongoDB logs; how to rerun: [docs/data-generation.md](docs/data-generation.md#reproduce)
-- [x] Analysis queries A1–A4 ([docs/sql-features.md](docs/sql-features.md))
+- [x] Analysis queries A1–A4 on PostgreSQL, A5 on MongoDB (`db/analysis/`, [docs/sql-features.md](docs/sql-features.md))
+- [x] Synthetic MongoDB logs follow a daily pattern (night low, lunch and evening peaks)
 - [x] A2 optimization: 2 SQL versions × with/without indexes, reproducible with `db/analysis/run_benchmark.sh` ([docs/performance.md](docs/performance.md))
 - [x] Backups made and restore-tested ([db/backup/README.md](db/backup/README.md))
 
@@ -111,25 +120,30 @@ Users create or join groups and record shared expenses, repayments and currency 
 - [x] Repayments: create, list, detail, edit (409), soft delete; allocations to debts in original mode
 - [x] Balances per currency plus a total per member in the base currency; debt list with a status filter; settlement suggestions
 - [x] My records across groups (`GET /me/records`)
-- [x] `audit_logs` rows for groups, expenses and repayments, in the same transaction
+- [x] Exchanges, cross-group transfers, operator endpoints; base-currency totals with ECB cross rates via EUR
+- [x] `audit_logs` rows for every change, in the same transaction
+- [x] Demo operator account `olivia@splitmate.test` (seeded with the other demo accounts)
 - [x] Activity log: one MongoDB document per API request (`backend/app/logging_mw.py`); a stalled Mongo can't hang requests (500 ms timeout)
 - [x] The API reconnects after a Postgres restart (pooled connections are checked before use)
 
 **Tests**
 - [x] `pytest` with a throwaway database, run by GitHub Actions on every push
-- [x] ~190 tests: every DB rule, every endpoint above, and races between two connections
+- [x] 216 tests: every DB rule, every endpoint above, and races between two connections
 - [x] Spec tests (contracts): all endpoints built, none left
 
 **Security**
 - [x] Ports published to this laptop only (`127.0.0.1:` in `docker-compose.yml`), so nobody on shared Wi-Fi can reach Postgres or the app.
-  If other laptops must join the demo, open 5173 only (drop its `127.0.0.1:`), and set `JWT_SECRET` first.
+  If other laptops must join the demo, open 5173 only (drop its `127.0.0.1:`), and set `JWT_SECRET` and
+  `SEED_DEMO=false` first.
 - [x] Passwords limited to 72 bytes (bcrypt ignores the rest), on register, password change and the demo seed
 - [x] SQL injection: every query uses parameters ([how](#writing-sql-in-the-backend-avoid-sql-injection))
 
 **Frontend**
 - [x] Log in, register; home page with friends (two-person groups) and groups
-- [x] Group page: members, debt records, payoff records, standard currency, each person's assets and debts
-- [x] Forms to add a debt record (equal split, one or more creditors) and a payoff
+- [x] Group page: add buttons on top, then two columns: payoff and debt records | members, balances, history
+- [x] Suggested payoffs with **Fill payoff**; switch to simplified (with a confirmation); leave; delete records
+- [x] Forms to add a debt record (equal, exact or ratio split; one or more creditors) and a payoff
+- [x] Operator page: overview report, users (search, suspend, reactivate), currencies, exchange rates, categories
 
 </details>
 
@@ -176,6 +190,7 @@ docker compose up -d      # first run builds 2 small images (~1–2 min)
 
 Then:
 1. Open **http://localhost:5173** and log in as **`demo@splitmate.test` / `demo1234`** (also `alice@`, `bob@`, `carol@splitmate.test`, same password; all four share "Demo group"), or register your own account.
+   Operator (業務經營者) pages: log in as **`olivia@splitmate.test` / `demo1234`** and click **Operator**.
 2. API docs: **http://localhost:5173/docs**
 3. Health check: `curl localhost:5173/api/health` → `{"postgres":"ok","mongo":"ok"}`
 
@@ -274,7 +289,7 @@ SplitMate/
 │   ├── constraints.sql         # consistency triggers R1–R11 + views
 │   ├── indexes.sql             # CREATE INDEX ... (benchmark in docs/performance.md)
 │   ├── seed/                   # reference data, ECB rates loader, 1M-row data generator
-│   ├── analysis/               # analysis queries A1–A4, run_benchmark.sh, benchmark/ (EXPLAIN plans)
+│   ├── analysis/               # analysis queries A1–A4 (.sql), A5 (.js, MongoDB), run_benchmark.sh, benchmark/
 │   ├── tests/                  # consistency_test.sql (DB rules; run through pytest)
 │   └── backup/                 # pg_dump + mongodump of the 1M-row data (committed for the final submission)
 ├── .github/workflows/test.yml # runs tests on every push / pull request
@@ -405,7 +420,7 @@ Only the web app (`5173`) and Postgres (`5432`) are published; the browser reach
 the Vite proxy (`/api`, `/docs`). On the first `docker compose up`, Postgres runs `db/schema.sql`,
 `db/constraints.sql`, `db/indexes.sql` and `db/seed/reference_data.sql` in that order. Later starts reuse the existing data.
 
-- **Demo data (for testing):** on startup the backend creates the users `demo@splitmate.test` / `demo1234`, plus `alice@`, `bob@` and `carol@splitmate.test` with the same password, and the group "Demo group" with all four as members, if they don't exist (`backend/app/seed.py`). It never changes existing rows, so restarting is safe.
+- **Demo data (for testing):** on startup the backend creates the users `demo@splitmate.test` / `demo1234`, plus `alice@`, `bob@` and `carol@splitmate.test` with the same password, the group "Demo group" with all four as members, and the operator `olivia@splitmate.test` (same password, in no group), if they don't exist (`backend/app/seed.py`). It never changes existing rows, so restarting is safe.
   Turn it off with `SEED_DEMO=false` in `.env` (do this for the 1M-row data set and for a clean demo). Change the account with `DEMO_USER_NAME`, `DEMO_EMAIL`, `DEMO_PASSWORD`, then reset the database to apply. Outside Docker it is off unless `SEED_DEMO=true`.
 - **No `.env` needed.** Copy `.env.example` to `.env` only to change a default (ports, passwords, memory).
 - **Memory:** each container has a cap (Postgres 1 GB, Mongo 512 MB, backend 384 MB, frontend 512 MB). The stack uses ~300 MB when idle. For the 1M-row benchmark set `PG_MEM_LIMIT=2g` in `.env` if Postgres exits with code 137.

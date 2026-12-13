@@ -1,7 +1,7 @@
 """Demo data (backend: app/seed.py, toggled by SEED_DEMO)."""
 
 from app.config import settings
-from app.seed import EXTRA_MEMBERS, seed_demo_data
+from app.seed import EXTRA_MEMBERS, OPERATOR, seed_demo_data
 
 
 def counts(db):
@@ -19,7 +19,7 @@ def counts(db):
 def test_seed_creates_demo_users_and_group_once(client, db):
     seed_demo_data()
     first = counts(db)
-    assert first == {"users": 1 + len(EXTRA_MEMBERS), "groups": 1, "members": 1 + len(EXTRA_MEMBERS)}
+    assert first == {"users": 2 + len(EXTRA_MEMBERS), "groups": 1, "members": 1 + len(EXTRA_MEMBERS)}  # + operator
     seed_demo_data()  # every backend start runs it again
     assert counts(db) == first
 
@@ -27,6 +27,9 @@ def test_seed_creates_demo_users_and_group_once(client, db):
     assert login.status_code == 200
     groups = client.get("/api/groups", headers={"Authorization": f"Bearer {login.json()['access_token']}"}).json()
     assert [g["group_name"] for g in groups] == [settings.demo_group_name]
+
+    op = client.post("/api/auth/login", json={"email": OPERATOR[1], "password": settings.demo_password}).json()
+    assert op["user"]["role"] == "operator"
 
 
 def test_seed_does_not_re_add_a_member_who_left(client, db):

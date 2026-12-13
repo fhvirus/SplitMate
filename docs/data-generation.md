@@ -117,8 +117,13 @@ HTTP status codes, request durations, and timestamps.
 These logs are synthetic and do not represent actual
 user behaviour or measured production latency.
 
-Known limit (TODO in the README): request times are spread evenly over the
-day, so an "at what hours" analysis (A5) shows no peak yet.
+Request times follow a daily pattern in Taipei time (few at night, a lunch
+bump and an evening peak; `HOUR_WEIGHTS` in the script), so the "at what hours"
+part of analysis A5 has a shape. Data generated before 2026-12-13 had evenly
+spread hours: rerun the script to get the pattern.
+
+Analysis A5 (MongoDB aggregation): `db/analysis/a5.js`, documented in
+[sql-features.md](sql-features.md#a5-mongodb-feature-usage-speed-and-busy-hours).
 
 ## Data validation
 
