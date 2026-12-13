@@ -7,6 +7,7 @@ import {
   money, nameOf, parseMoney, parseWeight, today, toMinor,
 } from "../format";
 import NotFound from "./NotFound";
+import GroupHistory from "./GroupHistory";
 
 export default function GroupDetail() {
   const { groupId } = useParams();
@@ -306,6 +307,7 @@ export default function GroupDetail() {
             openDebts={openDebts}
             scaleOf={scaleOf}
           />
+          <GroupHistory groupId={groupId} tick={tick} />
         </div>
       </div>
     </>
