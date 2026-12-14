@@ -362,13 +362,14 @@ the Vite proxy (`/api`, `/docs`). On the first `docker compose up`, Postgres run
 ### Restoring from backup
 
 The backup is the 1M-expense benchmark data set. It restores into its own databases, `splitmate_bench` in both
-Postgres and MongoDB, so your dev data is untouched (~1 min). The files are in `db/backup/`; they were made on a
-slightly older schema, see [db/backup/README.md](db/backup/README.md#schema-version).
+Postgres and MongoDB, so your dev data is untouched (~1 min). The files are in `db/backup/`; the Postgres dump was made
+on a slightly older schema, see [db/backup/README.md](db/backup/README.md#schema-version).
 
 ```bash
 docker compose exec postgres createdb -U splitmate splitmate_bench
 cat db/backup/splitmate.dump.part-* | docker compose exec -T postgres pg_restore -U splitmate -d splitmate_bench --no-owner
-docker compose exec -T mongo mongorestore --archive --gzip < db/backup/mongo.archive.gz
+docker compose exec postgres psql -U splitmate -d splitmate_bench -c 'VACUUM ANALYZE'   # ~1 min; without it A2 takes 10+ min
+docker compose exec -T mongo mongorestore --drop --archive --gzip < db/backup/mongo.archive.gz
 ```
 
 Then look at the data with `docker compose exec postgres psql -U splitmate -d splitmate_bench`; the app keeps using

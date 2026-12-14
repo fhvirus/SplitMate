@@ -10,10 +10,15 @@ The files are stored in plain git (not Git LFS), so any clone has them without e
 
 ## Schema version
 
-These are the first backup (commit `801b356`), committed again for the final submission instead of a rebuild: the
-same files are already in git history, so the clone doesn't grow by another ~230 MB. They were made before the last
-schema changes, so after restoring, `splitmate_bench` still has the old `idx_allocations_debt` index and allows
-currencies with 4 decimals. The data itself is the same 1M-expense data set used in the report.
+The Postgres dump is the first backup (commit `801b356`), committed again for the final submission instead of a
+rebuild: the same files are already in git history, so the clone doesn't grow by another ~230 MB. It was made before
+the last schema changes, so after restoring, `splitmate_bench` still has the old `idx_allocations_debt` index and
+allows currencies with 4 decimals. The data is the same 1M-expense data set used in the report: all 15 row counts
+(report Table 17) and the results of A1–A4 match.
+
+`mongo.archive.gz` was dumped again on 2026-12-15 from the MongoDB data the report used (after the daily pattern was
+added to `generate_mongo.py`), so A5 gives exactly report Tables 18 and 19. The copy in `801b356` has a flat
+~4,100 requests every hour.
 
 ## Restoring
 
@@ -22,7 +27,8 @@ Into new `splitmate_bench` databases (Postgres and MongoDB), so dev data is unto
 ```bash
 docker compose exec postgres createdb -U splitmate splitmate_bench
 cat db/backup/splitmate.dump.part-* | docker compose exec -T postgres pg_restore -U splitmate -d splitmate_bench --no-owner
-docker compose exec -T mongo mongorestore --archive --gzip < db/backup/mongo.archive.gz
+docker compose exec postgres psql -U splitmate -d splitmate_bench -c 'VACUUM ANALYZE'   # ~1 min; without it A2 takes 10+ min
+docker compose exec -T mongo mongorestore --drop --archive --gzip < db/backup/mongo.archive.gz
 ```
 
 Then look at the data with `docker compose exec postgres psql -U splitmate -d splitmate_bench`. The app keeps using
