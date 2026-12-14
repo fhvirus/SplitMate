@@ -1,5 +1,5 @@
 -- Reference data loaded on first start: currencies (ISO 4217) and expense categories.
--- Exchange rates are loaded separately by db/seed/load_rates.py (TODO: real ECB history).
+-- Exchange rates are loaded separately by db/seed/load_rates.py (real ECB history).
 
 INSERT INTO currencies (code, name, minor_unit) VALUES
     ('TWD', 'New Taiwan Dollar', 2),

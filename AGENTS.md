@@ -15,8 +15,8 @@ A group can switch from original to simplified, never back.
 The course grades the **database design** most: schema, consistency rules, transactions and concurrency, indexes and
 performance, plus a NoSQL part. Keep the logic visible in SQL.
 
-**Deadlines:** code + report + video Mon 12/14 23:59 · live demo Wed 12/16. Course requirements, with spec page references:
-[docs/requirements.md](docs/requirements.md). Who owns what: [docs/work-split.md](docs/work-split.md).
+**Deadlines:** code + report + video Mon 12/14 23:59 · live demo Wed 12/16. The spec is
+`DB115-1_project.pdf` (on NTU COOL).
 
 ## 2. Stack and layout
 
@@ -183,7 +183,7 @@ Other settled points:
 | a team-level choice | [docs/decisions.md](docs/decisions.md) (next D-number, dated) |
 | a feature's SQL (for the report) | [docs/sql-features.md](docs/sql-features.md) |
 | an index or a slow query | [docs/performance.md](docs/performance.md) (EXPLAIN ANALYZE before/after) |
-| something done or newly open | README TODO, [docs/requirements.md](docs/requirements.md) status |
+| a known limitation found or fixed | README [Known limitations](README.md#known-limitations) |
 
 ## 8. Collaboration rules
 

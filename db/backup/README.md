@@ -8,30 +8,27 @@ The backup is the 1M-expense benchmark data set (`splitmate_bench`), for course 
 
 The files are stored in plain git (not Git LFS), so any clone has them without extra tools.
 
-## Not committed yet
+## Schema version
 
-The files are committed **once, for the final submission**. Every committed copy stays in git history forever
-(~230 MB each), so don't commit them earlier.
+The Postgres dump is the first backup (commit `801b356`), committed again for the final submission instead of a
+rebuild: the same files are already in git history, so the clone doesn't grow by another ~230 MB. It was made before
+the last schema changes, so after restoring, `splitmate_bench` still has the old `idx_allocations_debt` index and
+allows currencies with 4 decimals. The data is the same 1M-expense data set used in the report: all 15 row counts
+(report Table 17) and the results of A1–A4 match.
 
-Until then the latest copy is in commit `801b356`, which is in `main`'s history (merged with PR #4). Copy it to a
-folder outside the repo, so it can't be committed by accident:
-
-```bash
-OLD=~/splitmate-backup; mkdir -p $OLD
-for f in splitmate.dump.part-aa splitmate.dump.part-ab splitmate.dump.part-ac mongo.archive.gz; do
-  git show 801b356:db/backup/$f > $OLD/$f
-done
-```
+`mongo.archive.gz` was dumped again on 2026-12-15 from the MongoDB data the report used (after the daily pattern was
+added to `generate_mongo.py`), so A5 gives exactly report Tables 18 and 19. The copy in `801b356` has a flat
+~4,100 requests every hour.
 
 ## Restoring
 
-Into new `splitmate_bench` databases (Postgres and MongoDB), so dev data is untouched (~1 min). Before the files are
-committed, use `$OLD/` instead of `db/backup/`.
+Into new `splitmate_bench` databases (Postgres and MongoDB), so dev data is untouched (~1 min).
 
 ```bash
 docker compose exec postgres createdb -U splitmate splitmate_bench
 cat db/backup/splitmate.dump.part-* | docker compose exec -T postgres pg_restore -U splitmate -d splitmate_bench --no-owner
-docker compose exec -T mongo mongorestore --archive --gzip < db/backup/mongo.archive.gz
+docker compose exec postgres psql -U splitmate -d splitmate_bench -c 'VACUUM ANALYZE'   # ~1 min; without it A2 takes 10+ min
+docker compose exec -T mongo mongorestore --drop --archive --gzip < db/backup/mongo.archive.gz
 ```
 
 Then look at the data with `docker compose exec postgres psql -U splitmate -d splitmate_bench`. The app keeps using
