@@ -3,7 +3,7 @@
 --
 -- Conventions
 --   * No hard deletes on business records: users.status / is_deleted flags instead.
---   * FKs are ON DELETE RESTRICT, except detail rows that cannot exist without
+--   * FKs are NO ACTION (the default; a referenced row can't be deleted), except detail rows that cannot exist without
 --     their parent (expense_payers, expense_splits, debt_items, and
 --     repayment_allocations -> repayments), which CASCADE.
 --   * Money is NUMERIC(14,2); rates are NUMERIC(18,8).

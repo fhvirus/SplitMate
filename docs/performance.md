@@ -56,7 +56,7 @@ The baseline execution plan showed:
 - Repeated index lookups on repayment allocations.
 - Two scans of the expenses table.
 - External merge sorting and temporary disk I/O.
-- 8,509,352 shared buffer hits.
+- 8,509,820 shared buffer hits (run 3, the median run).
 
 ### Index optimization
 
