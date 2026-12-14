@@ -4,16 +4,50 @@ DB115-1 Final Project: a multi-currency group expense-splitting system (多幣�
 
 Users create or join groups and record shared expenses, repayments and currency exchanges. They then view who owes whom, either as **original debts** (原始債權) or as **simplified net balances** (簡化淨額).
 
-> **Status (2026-12-13):** every feature works in the API, with tests: accounts, groups, expenses, repayments,
-> balances, debts, suggestions, history, my records, exchanges, transfers and the operator features. The 1M-row
-> data set, analysis queries A1–A5 (A5 on MongoDB) and the A2 optimization are done.
-> The web app has login, friends and groups, the group page (records, payoffs, balances, suggestions, history,
-> mode switch, leave) and the operator page. Not in the web app yet: editing records, exchanges, transfers and
-> "my records" (API only). What's left: [TODO](#todo) below.
+**Report:** PDF on NTU COOL (第 24 組) · **Demo video:** https://youtu.be/gj9g5XBaqSI · **Repo:** https://github.com/fhvirus/SplitMate
+
+## For TAs and reviewers
+
+Only [Docker](https://www.docker.com/products/docker-desktop/) is needed (it must be running). Ports `5173` and `5432` must be free.
+
+```bash
+git clone https://github.com/fhvirus/SplitMate.git && cd SplitMate
+docker compose up -d                 # first run builds 2 images, ~1–2 min
+curl localhost:5173/api/health       # → {"postgres":"ok","mongo":"ok"}
+```
+
+Open **http://localhost:5173**. Every demo account uses the password **`demo1234`**:
+
+| Account | Role |
+|---|---|
+| `alice@`, `bob@`, `carol@`, `demo@splitmate.test` | 一般使用者; all four share "Demo group" |
+| `olivia@splitmate.test` | 業務經營者 (Operator); click **Operator** after logging in |
+
+**A 10-minute tour**, each step with what you should see: [docs/demo-checklist.md](docs/demo-checklist.md).
+To see two clients at once (data sync and concurrency control), log in as alice in a normal window and as bob in a
+private window: [Concurrency](docs/demo-checklist.md#concurrency-two-windows-at-once).
+Editing a record, exchanges and cross-group transfers have no web form; use the API page **http://localhost:5173/docs**
+([how to log in there](docs/user-guide.md#try-the-api-in-the-browser)), as the report §2.5 says.
+
+**Where each part of the report is in the repo**
+
+| Report | Files |
+|---|---|
+| Schema, ER diagram, data dictionary | [db/schema.sql](db/schema.sql), [docs/schema-diagram.md](docs/schema-diagram.md) |
+| Integrity rules R1–R11 (triggers) | [db/constraints.sql](db/constraints.sql), [docs/rules.md](docs/rules.md) |
+| NoSQL (MongoDB activity log) | [backend/app/logging_mw.py](backend/app/logging_mw.py) |
+| Data sources and generation | [db/seed/](db/seed/), [docs/data-generation.md](docs/data-generation.md) |
+| SQL of each feature, analyses A1–A5 | [docs/sql-features.md](docs/sql-features.md), [db/analysis/](db/analysis/) |
+| Indexes and the A2 optimization | [db/indexes.sql](db/indexes.sql), [docs/performance.md](docs/performance.md), [db/analysis/benchmark/](db/analysis/benchmark/) |
+| Transactions and concurrency | [docs/concurrency.md](docs/concurrency.md), [backend/tests/test_concurrency.py](backend/tests/test_concurrency.py) |
+| Database backup (1M expenses) | [db/backup/](db/backup/README.md); restore: [Restoring from backup](#restoring-from-backup) |
+
+Run every test (DB rules, API, races between two connections): `docker compose exec backend pytest`.
 
 ## Contents
 
-- [TODO](#todo): deadlines, what's left, what's done
+- [For TAs and reviewers](#for-tas-and-reviewers)
+- [Known limitations](#known-limitations)
 - [Documentation](#documentation): which document answers which question
 - Getting started
   - [Requirements](#requirements): what to install
@@ -31,121 +65,17 @@ Users create or join groups and record shared expenses, repayments and currency 
 
 ---
 
-## TODO
+## Known limitations
 
-**Deadlines:** code + report + video **Mon 12/14, 23:59** · live demo **Wed 12/16** · peer feedback **Wed 12/30, 08:00**
-
-- **Who does what:** [docs/work-split.md](docs/work-split.md) (4 packages, milestones). To claim an item, open a GitHub issue for it and assign yourself.
-- **Every course requirement**, with page references to the spec: [docs/requirements.md](docs/requirements.md). The report, video and demo are tracked there.
-
-### Still to do
-
-**Backend**
-- [x] Cross-group debt transfer (`routers/transfers.py`)
-- [x] Exchanges: create, list, delete (simplified-mode groups only)
-- [x] Operator features: currencies, rates, categories, suspend users, overview report
-- [x] Write `audit_logs` rows for exchanges, transfers and operator actions, in the same transaction (`services/audit.py`)
-- [x] FX cross rates via EUR (`services/fx.py`): base-currency totals work with ECB rates (the newest of direct and cross rate wins)
-- [ ] Later (decision D3): suggestions and charts in the base currency
-
-**Data and performance**
-- [ ] Generated exchanges (`db/seed/generate.py`): use the real ECB rate for the date instead of a random EUR→USD
-  rate of 1.00–1.20
-- [ ] Backups: after the last schema change, rebuild them on the final schema and commit them
-  ([db/backup/README.md](db/backup/README.md#making-the-final-backup)). The first backup (~230 MB) is already in
-  `main`'s history (commit `801b356`, merged with PR #4), so committing the rebuilt one roughly doubles what a clone
-  downloads, to ~440 MB (measured; git can't compress one dump against the other). Decide as a team: commit the
-  rebuild anyway, or submit the merged one and note in the report that its schema is older (it has the old
-  `idx_allocations_debt` and allows 4-decimal currencies)
-
-**NoSQL (MongoDB)**
-- [ ] Optional: richer events (search terms, which group or expense was opened). Today each document is one API
-  request (route, user, status, duration, time), which is what A5 analyses
-- [ ] Rerun `db/seed/generate_mongo.py` on the benchmark data, so its hours follow the new daily pattern, then rerun
-  A5 there for the report (`docs/sql-features.md` A5)
-
-**Frontend**
-- [x] Group page: records, balances, debts, suggestions, history
-- [ ] Edit forms for debt records and payoffs (`PUT` with `version`). Needed to show the "edited by someone else"
-  409 in the web app (`docs/concurrency.md` "Demo script"); until then, show it in `/docs`
-- [ ] Forms: exchange, transfer (expense and repayment forms are on the group page)
-- [ ] A "my records" page across groups (`GET /me/records`)
-- [ ] After a save is rejected (e.g. a payoff that lost a race), reload the group page data: today the losing window
-  keeps showing the old suggestion until a manual reload
-- [x] Operator pages (`pages/Admin.jsx`)
-- [x] Errors show the server's message (`detail`), e.g. "This expense has repayments. Delete those first."
-- [x] A click-through checklist to run by hand before the demo ([docs/demo-checklist.md](docs/demo-checklist.md))
-
-**Security, before the demo**
-- [ ] Set a real `JWT_SECRET` on the demo laptop. The default `dev-only-secret-change-me` is public, so anyone who can reach the app can sign a login token for any user, operators too.
-  Fix: put `JWT_SECRET=<output of openssl rand -hex 32>` in `.env`. Changing it logs everyone out.
-- [ ] Before letting other machines reach the app (opening the ports), also set `SEED_DEMO=false` in `.env`:
-  the demo accounts, including the operator `olivia@splitmate.test`, use the public password `demo1234`.
-  Safe as is while the app only listens on this laptop (the default).
-
-<details>
-<summary><b>Done so far</b> (click to expand)</summary>
-
-**Decisions** (details in [docs/decisions.md](docs/decisions.md))
-- [x] D1: an expense with repayments: only title, date, category and notes can change
-- [x] D2: balances come from unpaid debts (original mode, and pre-switch records), plus simplified-mode records
-- [x] D3: settlement suggestions per currency, for now
-- [x] D5: an expense with repayments can't be deleted (R8); members who left can't be on new records (R3);
-  keep `expenses.amount` (controlled redundancy, R1); an exchange is always between exactly 2 members
-- [x] D6: leaving needs a zero balance in every currency, and in original mode no unpaid debts (R11)
-
-**Database**
-- [x] Schema: 15 tables (`db/schema.sql`); revised proposal and ERD in sync with it
-- [x] Consistency rules R1–R11, enforced by triggers, each with tests (`db/constraints.sql`, `db/tests/`, [docs/rules.md](docs/rules.md))
-- [x] Locks so that two people saving at the same time can't break a rule ([docs/concurrency.md](docs/concurrency.md))
-- [x] Reference data: 12 currencies, 12 categories (`db/seed/reference_data.sql`)
-- [x] Baseline indexes on foreign keys, plus covering indexes for debt sums (`db/indexes.sql`, [docs/performance.md](docs/performance.md))
-- [x] Money checks match the column sizes: ratio weights at most 4 decimals, currencies at most 2
-- [x] Deleting a record, or changing its amounts, can't give a member who left a balance (R3); deleting an expense
-  locks the membership rows of the people it affects, so a leave at the same moment waits (R11)
-
-**Data and performance**
-- [x] Real ECB daily exchange rates (`db/seed/load_rates.py`)
-- [x] Data generator: 1M `expenses`, ~12M rows in all, plus 100k MongoDB logs; how to rerun: [docs/data-generation.md](docs/data-generation.md#reproduce)
-- [x] Analysis queries A1–A4 on PostgreSQL, A5 on MongoDB (`db/analysis/`, [docs/sql-features.md](docs/sql-features.md))
-- [x] Synthetic MongoDB logs follow a daily pattern (night low, lunch and evening peaks)
-- [x] A2 optimization: 2 SQL versions × with/without indexes, reproducible with `db/analysis/run_benchmark.sh` ([docs/performance.md](docs/performance.md))
-- [x] Backups made and restore-tested ([db/backup/README.md](db/backup/README.md))
-
-**Backend**
-- [x] Whole stack in Docker Compose, with hot reload and memory caps
-- [x] Accounts: register, log in, change password, JWT, user/operator roles
-- [x] Groups: list, create, detail, members, join, leave, switch to simplified mode (one way), history
-- [x] Expenses: create, list, detail, edit (stale version → 409), soft delete; debts generated in original mode
-- [x] Repayments: create, list, detail, edit (409), soft delete; allocations to debts in original mode
-- [x] Balances per currency plus a total per member in the base currency; debt list with a status filter; settlement suggestions
-- [x] My records across groups (`GET /me/records`)
-- [x] Exchanges, cross-group transfers, operator endpoints; base-currency totals with ECB cross rates via EUR
-- [x] `audit_logs` rows for every change, in the same transaction
-- [x] Demo operator account `olivia@splitmate.test` (seeded with the other demo accounts)
-- [x] Activity log: one MongoDB document per API request (`backend/app/logging_mw.py`); a stalled Mongo can't hang requests (500 ms timeout)
-- [x] The API reconnects after a Postgres restart (pooled connections are checked before use)
-
-**Tests**
-- [x] `pytest` with a throwaway database, run by GitHub Actions on every push
-- [x] 216 tests: every DB rule, every endpoint above, and races between two connections
-- [x] Spec tests (contracts): all endpoints built, none left
-
-**Security**
-- [x] Ports published to this laptop only (`127.0.0.1:` in `docker-compose.yml`), so nobody on shared Wi-Fi can reach Postgres or the app.
-  If other laptops must join the demo, open 5173 only (drop its `127.0.0.1:`), and set `JWT_SECRET` and
-  `SEED_DEMO=false` first.
-- [x] Passwords limited to 72 bytes (bcrypt ignores the rest), on register, password change and the demo seed
-- [x] SQL injection: every query uses parameters ([how](#writing-sql-in-the-backend-avoid-sql-injection))
-
-**Frontend**
-- [x] Log in, register; home page with friends (two-person groups) and groups
-- [x] Group page: add buttons on top, then two columns: payoff and debt records | members, balances, history
-- [x] Suggested payoffs with **Fill payoff**; switch to simplified (with a confirmation); leave; delete records
-- [x] Forms to add a debt record (equal, exact or ratio split; one or more creditors) and a payoff
-- [x] Operator page: overview report, users (search, suspend, reactivate), currencies, exchange rates, categories
-
-</details>
+- No web form yet for editing records, exchanges, transfers or "my records" across groups: they work through the API
+  (`/docs`). After a rejected save (e.g. a payoff that lost a race), reload the page to see the current data.
+- Settlement suggestions are per currency, not converted to the base currency (decision D3).
+- Generated exchanges (`db/seed/generate.py`) use a random EUR→USD rate of 1.00–1.20, not the ECB rate of that day.
+- The backup in `db/backup/` was made on a slightly older schema ([details](db/backup/README.md#schema-version)).
+- MongoDB stores one document per API request; it does not record search terms or which record was opened.
+- Demo defaults are for one laptop only: the ports listen on `127.0.0.1`. Before opening them to other machines,
+  set `JWT_SECRET=$(openssl rand -hex 32)` and `SEED_DEMO=false` in `.env` (the default secret and the demo
+  password are public).
 
 ---
 
@@ -164,9 +94,8 @@ Users create or join groups and record shared expenses, repayments and currency 
 | **Transactions and concurrency** (locks, 409 on conflicts) | [docs/concurrency.md](docs/concurrency.md) |
 | The **SQL of each feature** (for the report) | [docs/sql-features.md](docs/sql-features.md) |
 | **Indexes and performance** | [docs/performance.md](docs/performance.md) |
-| **Security** status | [TODO](#todo) (Security, before the demo); done items under "Done so far" |
+| **Security** status | [Known limitations](#known-limitations) |
 | **Run the tests** / see them in the browser | [Running tests](#running-tests) |
-| See **what's left to do** | [TODO](#todo) (code), [docs/requirements.md](docs/requirements.md) (course requirements, with spec page refs) |
 | Work on the code with an **AI agent** (or as a new teammate): rules, commands, decisions | [AGENTS.md](AGENTS.md) |
 | Write **backend SQL** safely | [Writing SQL in the backend](#writing-sql-in-the-backend-avoid-sql-injection) |
 
@@ -291,7 +220,7 @@ SplitMate/
 │   ├── seed/                   # reference data, ECB rates loader, 1M-row data generator
 │   ├── analysis/               # analysis queries A1–A4 (.sql), A5 (.js, MongoDB), run_benchmark.sh, benchmark/
 │   ├── tests/                  # consistency_test.sql (DB rules; run through pytest)
-│   └── backup/                 # pg_dump + mongodump of the 1M-row data (committed for the final submission)
+│   └── backup/                 # pg_dump + mongodump of the 1M-row data (1M-row data set; see its README)
 ├── .github/workflows/test.yml # runs tests on every push / pull request
 ├── backend/
 │   ├── Dockerfile              # dev image: deps only, source is mounted
@@ -330,7 +259,7 @@ SplitMate/
 │   └── src/
 │       ├── api.js              # fetch wrapper, adds JWT, ApiError (message = server detail)
 │       ├── auth.jsx            # login state
-│       └── pages/              # Login, Register, Home, group records done; Admin TODO
+│       └── pages/              # Login, Register, Groups, GroupDetail, GroupHistory, Admin
 └── docs/
     ├── schema.md               # how to see the schema; differences from the revised proposal
     ├── schema-diagram.md       # ER diagram (Mermaid), generated from the DB
@@ -339,7 +268,6 @@ SplitMate/
     ├── proposal-mismatches.md  # where the repo differs from the revised proposal
     ├── user-guide.md           # first-time user guide: start, register, log in, groups
     ├── rules.md                # every business rule: where enforced, which test
-    ├── requirements.md         # every course requirement, with spec page refs and status
     ├── sql-features.md         # ≥10 features with their SQL (report §4.2.3)
     ├── performance.md          # EXPLAIN ANALYZE before/after
     └── concurrency.md          # transactions and locks
@@ -374,20 +302,18 @@ conn.execute(f"SELECT * FROM users WHERE email = '{email}'")            # NEVER:
 
 Derived (never stored): `v_debt_status` (unpaid / partial / settled) and `v_member_balances` (net per member per currency, decision D2).
 
-**Accounting consistency** is enforced in the DB by triggers R1–R10 in [`db/constraints.sql`](db/constraints.sql). Check them with:
+**Accounting consistency** is enforced in the DB by triggers R1–R11 in [`db/constraints.sql`](db/constraints.sql). Check them with:
 
 ```bash
 # builds a fresh test database, runs every DB rule case and the API tests
 docker compose exec backend pytest
 ```
 
-Progress is tracked in [TODO](#todo).
-
 ### 5.2 NoSQL (MongoDB)
 
 Collection `activity_logs`, written by `backend/app/logging_mw.py`: one document per API request
 `{user_id, method, path, route, query, status, duration_ms, at}`.
-`TODO`: richer events (searches, opened records) and ≥1 analysis query (e.g. most-used features, active hours).
+Analysis A5 ([db/analysis/a5.js](db/analysis/a5.js), [docs/sql-features.md](docs/sql-features.md#a5-mongodb-feature-usage-speed-and-busy-hours)): most-used features, their speed, and busy hours.
 
 ## 6. API sketch
 
@@ -436,8 +362,8 @@ the Vite proxy (`/api`, `/docs`). On the first `docker compose up`, Postgres run
 ### Restoring from backup
 
 The backup is the 1M-expense benchmark data set. It restores into its own databases, `splitmate_bench` in both
-Postgres and MongoDB, so your dev data is untouched (~1 min). **The files are committed only for the final
-submission;** until then, get them as described in [db/backup/README.md](db/backup/README.md#not-committed-yet).
+Postgres and MongoDB, so your dev data is untouched (~1 min). The files are in `db/backup/`; they were made on a
+slightly older schema, see [db/backup/README.md](db/backup/README.md#schema-version).
 
 ```bash
 docker compose exec postgres createdb -U splitmate splitmate_bench
@@ -451,4 +377,6 @@ How the backup is made, and rebuilt after a schema change: [db/backup/README.md]
 
 ## 8. Demo walkthrough
 
-`TODO` Log in as two users in two browser windows, both add expenses to the same group, and show that balances stay consistent.
+Click through [docs/demo-checklist.md](docs/demo-checklist.md) (about 10 minutes; each step says what you should see).
+For two clients at once, follow its [Concurrency](docs/demo-checklist.md#concurrency-two-windows-at-once) part or the
+[demo script](docs/concurrency.md#demo-script-2-clients) in docs/concurrency.md.

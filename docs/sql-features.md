@@ -1,6 +1,6 @@
 # Features and their SQL (report §4.2.3)
 
-Requirement (spec `DB115-1_project.pdf` §4.2.3, p.6; tracked as P11 in [requirements.md](requirements.md)):
+Requirement (spec `DB115-1_project.pdf` §4.2.3, p.6):
 **≥10 features**, each with the SQL / NoSQL it runs **and what happens in the system after it runs**.
 - **≥5 user / operator features** (一般使用者 or 業務經營者), the **most used** ones in the system.
 - **≥5 analysis features** run by a **data analyst or system administrator directly on the database**
